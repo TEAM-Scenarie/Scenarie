@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-admin
+dist-dev
+.vite
+.hallmark
+*.log
+*.tsbuildinfo
+.git

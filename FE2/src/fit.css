@@ -1,0 +1,622 @@
+/* ---------- 한 화면에 담기 (데스크톱 앱 틀) ----------
+ * 목표: 1280×800 창에서도 본문 판(.main)에 스크롤이 생기지 않는다.
+ * app.css는 화면마다 덧붙인 규칙이 쌓여 있어, 데스크톱 배치는 이 파일 하나에서 마지막에 덮는다 (main.tsx에서 app.css 다음에 읽는다).
+ * 원칙: 큰 여백·큰 제목을 줄이고, 세로로 쌓던 칸은 옆으로 놓고, 길이가 정해지지 않은 칸(달력 등)은 남는 높이를 나눠 갖는다.
+ * 좁은 화면(60rem 이하)은 서랍 + 창 스크롤이라 건드리지 않는다 (휴대폰에서 세로로 쌓는 건 자연스럽다). */
+@media (min-width: 60.001rem) {
+  /* 본문 판: 위아래 여백을 줄이고 세로 flex로 둬, '꽉 채우는' 화면(fit)이 남은 높이를 다 쓸 수 있게 한다 */
+  /* position: 본문 안 숨김 글(visually-hidden, absolute)이 창 기준으로 놓이면 판 스크롤에 잘리지 않고 창 전체에 스크롤을 만들었다 */
+  .shell .main { position: relative; --gutter: var(--space-xl); display: flex; flex-direction: column; padding-block: var(--space-md); }
+  .shell .main > * { width: 100%; flex: none; }
+  .shell .main:has(.proj) { padding-top: var(--space-md); }
+
+  /* 제목 크기: 판 안 화면은 앱이라 웹페이지 제목 크기(2xl)가 필요 없다 */
+  .shell .main h1 { font-size: var(--text-2xl); }
+  .shell .main h2 { font-size: var(--text-xl); }
+  .shell .main [data-en]::before { margin-bottom: 4px; }
+
+  /* ---- 작업실 홈 (Dashboard) ---- */
+  .shell .main > .ws-dash { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--space-md); }
+  .ws-dash > .dash { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: var(--space-lg); }
+  .ws-dash > .dash > .stack-xl { display: flex; flex-direction: column; gap: var(--space-md); min-height: 0; }
+  .ws-dash > .dash > .stack-xl > * { flex: none; }
+  .ws-dash > .dash > .stack-xl > section:last-child { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
+  .ws-dash > .dash > aside { min-height: 0; overflow: hidden; }
+
+  /* 할 일: 한 줄짜리 줄 (제목 · 할 일 문장 | 단계 | 마감). 칸 폭은 이 목록 폭으로 정한다 */
+  .ws-dash .todo { container-type: inline-size; }
+  .ws-dash .todo__item { min-height: 0; padding: var(--space-xs) var(--space-sm); gap: var(--space-md); grid-template-columns: minmax(0, 1fr) auto 5.5rem; }
+  .ws-dash .todo__main { display: flex; align-items: baseline; gap: var(--space-sm); }
+  .ws-dash .todo__title { flex: none; max-width: 45%; font-size: var(--text-md); }
+  .ws-dash .todo__text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-dash .todo__step { display: flex; align-items: center; gap: var(--space-xs); }
+  .ws-dash .todo__step .chip { white-space: nowrap; }
+  @container (max-width: 640px) { .ws-dash .todo__step .mini-track { display: none; } .ws-dash .todo__text { display: none; } }
+
+  /* 달력: 주 줄이 남은 높이를 똑같이 나눠 갖는다 (칸 최소 높이 대신) */
+  .ws-dash .cal { flex: 1 1 auto; min-height: 0; grid-template-rows: auto; grid-auto-rows: minmax(0, 1fr); }
+  .ws-dash .cal__day { min-height: 0; overflow: hidden; padding: var(--space-2xs) var(--space-xs); }
+  .ws-dash .home-cal__legend { flex: none; }
+
+  /* 흐름 안내: 맨 위 공지 띠 한 줄 [제목 | 여덟 단계 | ×] (설명 문장은 마우스를 올리면 보인다) */
+  .ws-dash .home-flow--notice { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); }
+  .shell .main .ws-dash .home-flow__title { margin: 0; font-size: var(--text-sm); white-space: nowrap; }
+  .ws-dash .home-flow--notice .flow__steps { margin: 0; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .ws-dash .flow__steps li { border-radius: 0 !important; padding: var(--space-2xs) var(--space-xs); display: flex; align-items: baseline; gap: var(--space-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); }
+  .ws-dash .flow__steps li:first-child { border-radius: var(--radius-card) 0 0 var(--radius-card) !important; }
+  .ws-dash .flow__steps li:last-child { border-radius: 0 var(--radius-card) var(--radius-card) 0 !important; }
+  .ws-dash .flow__line { display: none; }
+}
+
+/* 공지 창: 그림이 창 높이를 다 먹어 단추 줄이 밀려났다.
+ * 넓은 창에서는 두 칸으로: 왼쪽 글·링크, 오른쪽 그림. 줄 간격은 margin으로 줘서 그림이 걸친 빈 줄이 높이를 늘리지 않게 한다 */
+@media (min-width: 60.001rem) {
+  .dialog:has(.notice-content__img) { width: min(100% - 2 * var(--space-md), 60rem); }
+  .dialog .notice-content:has(> .notice-content__img) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); grid-auto-flow: dense; column-gap: var(--space-lg); row-gap: 0; align-content: start; }
+  .dialog .notice-content:has(> .notice-content__img) > :not(.notice-content__img) { grid-column: 1; margin-bottom: var(--space-sm); }
+  .dialog .notice-content:has(> .notice-content__img) > .notice-content__img { grid-column: 2; grid-row: span 8; align-self: start; }
+}
+.dialog .notice-content__img { max-height: min(48dvh, 420px); object-fit: contain; }
+
+/* ---- 내 홈 (Home) ----
+ * 예전: 잉크 띠(높이 300) 아래 시작하기·빠른 만들기·작업실·마감이 한 줄씩 쌓여 1280 창에서 2200px까지 늘었다.
+ * 지금: 띠는 한 줄(인사 | 숫자 넷), 아래는 [왼쪽 두 칸 격자 | 오른쪽 옆 칸]. 시작하기와 빠른 만들기가 나란히 선다 */
+@media (min-width: 60.001rem) {
+  .my-home { gap: var(--space-sm); }
+  .my-home .board { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-lg); padding: var(--space-md) var(--space-lg); }
+  .my-home .board h1 { font-size: var(--text-xl); max-width: none; }
+  .my-home .board__lead { display: none; }
+  .my-home .board__hello { gap: var(--space-3xs); }
+  .my-home .board__counts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .my-home .board__counts > div { grid-template-rows: auto auto; padding-inline: var(--space-md); }
+  .my-home .board__counts > div:first-child { padding-left: var(--space-md); border-left: 1px solid color-mix(in oklab, var(--color-board-type) 18%, transparent); }
+  /* 칸 제목 위 영어 머리말은 내 홈에서 뺀다: 상자가 많아 줄마다 한 줄씩 높이를 먹었다 */
+  .my-home [data-en]::before { display: none; }
+  .my-home h2 { font-size: var(--text-lg); }
+  .my-home .board__counts dd { font-size: var(--text-2xl); margin-top: 2px; }
+
+  .my-home .my-home__grid { grid-template-columns: minmax(0, 1fr) minmax(16rem, 19rem); gap: var(--space-md); align-items: stretch; }
+  /* 옆 칸 마지막 상자(공지·최근 알림)가 남은 높이를 다 쓴다: 공지가 짧으면 알림 탭 내용이 그 높이(한 줄)에 갇혀 스크롤됐다 */
+  .my-home .my-home__side { position: static; gap: var(--space-md); display: flex; flex-direction: column; }
+  .my-home .my-home__side > :last-child { flex: 1 1 auto; min-height: 9rem; }
+  .my-home .feed-stack__pane--fill { overflow: hidden; }
+  /* align-content: start — 왼쪽 열이 옆 칸 높이만큼 늘어날 때 남는 높이를 줄마다 나눠 주지 않게 (바로가기 상자·마감 줄이 부풀었다) */
+  .my-home .my-home__main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); align-items: stretch; align-content: start; }
+  .my-home .my-home__main > * { grid-column: 1 / -1; }
+  .my-home .my-home__main > :is(.start-list, .home-w-quick) { grid-column: auto; }
+  .my-home .my-home__main > .home-w-quick:first-child { grid-column: 1 / -1; }
+
+  /* 상자 안쪽 여백·줄 높이를 한 단계씩 줄인다 */
+  .my-home :is(.wing__box, .start-list) { padding: var(--space-md); gap: var(--space-xs); }
+  .my-home .start-list__step { min-height: 36px; padding-block: var(--space-3xs); }
+  .my-home .start-list__mark { width: 26px; height: 26px; }
+  .my-home .start-list__mark .icon { width: 16px; height: 16px; }
+  .my-home .quick-tile { min-block-size: 0; padding: var(--space-xs) var(--space-sm); }
+  .my-home .quick-tile__icon { width: 32px; height: 32px; }
+  .my-home .quick-tile > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .my-home .home-w-stats__tile { min-height: 0; padding: var(--space-xs) var(--space-sm); }
+  .my-home .week-strip li { padding-block: var(--space-2xs); }
+  .my-home .my-home__notes { max-height: none; overflow: visible; }
+  .my-home .my-home__notes > li:nth-child(n + 5) { display: none; } /* 옆 칸은 최근 4개만: 전부는 벨에서 */
+}
+
+/* ---- 날개가 붙는 화면 (프로젝트 목록 등) ----
+ * 1280 창에서는 본문 폭이 1000px 아래라 날개(한눈에 보기·초대하기)가 목록 아래로 떨어져 스크롤이 생겼다.
+ * 데스크톱에서는 늘 오른쪽 칸으로 두고, 폭을 조금 줄인다 */
+@media (min-width: 60.001rem) {
+  .shell .main > .with-wing { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem); grid-template-rows: minmax(0, 1fr); gap: var(--space-lg); align-items: stretch; }
+  .with-wing > .wing { position: static; max-height: none; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-md); grid-template-columns: none; }
+  .with-wing > :first-child { min-height: 0; }
+  .wing .wing__box { padding: var(--space-md); gap: var(--space-xs); }
+  .wing .glance { gap: var(--space-sm) var(--space-md); }
+  .wing .glance dd { font-size: var(--text-xl); }
+  .wing__list li { min-height: 36px; }
+  .wing__list li:nth-child(n + 6) { display: none; } /* 옆 칸 마감은 다섯 개까지: 전부는 작업실 홈 달력에서 */
+
+  /* 프로젝트 목록: 줄을 한 줄 높이로 (제목·광고주 | 단계 | 마감 | 담당) */
+  .project-rows .row { min-height: 0; padding-block: var(--space-xs); gap: var(--space-xs) var(--space-md); }
+  .project-rows .row__main { gap: 0; }
+  .project-rows .row__title { font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .project-rows .row__sub { font-size: var(--text-sm); }
+  .project-rows .row__step { display: flex; align-items: center; gap: var(--space-xs); }
+  .project-rows .row__step .mini-track { flex: 0 1 8rem; }
+  @container project-list (min-width: 30rem) {
+    .project-rows .row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) 5.5rem; grid-template-areas: "main step due"; padding-inline-end: 52px; }
+    .project-rows .row__people { display: none; }
+    .project-rows .row__main { padding-inline-end: 0; }
+    .project-rows .row-menu { top: 50%; transform: translateY(-50%); }
+  }
+  @container project-list (min-width: 48rem) {
+    .project-rows .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1.6fr) 6rem minmax(0, 1fr); grid-template-areas: "main step due people"; }
+    .project-rows .row__people { display: block; }
+  }
+  /* 목록 화면 머리: 제목과 설명을 한 줄로 */
+  .shell .main .page-head .lead { margin-top: 0; }
+}
+
+/* ---- 프로젝트 화면 머리 ----
+ * 위치 줄 · 제목 · 정보 줄 · 단계 상자(막대 / 지금 할 일 + 단추) · 탭이 340px을 먹어 탭 내용이 화면 아래로 밀렸다.
+ * 제목과 정보 줄을 한 줄로, 단계 상자는 [막대 + 지금 할 일 | 단추] 두 칸으로 줄인다 */
+@media (min-width: 60.001rem) {
+  .proj__body { gap: var(--space-xs); }
+  /* 위치 줄(프로젝트 /)을 제목 줄 앞에 붙인다: 지금 프로젝트 이름은 바로 옆 제목이라 위치 줄에서는 뺀다 */
+  .proj__body { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-xs); }
+  .proj__body > * { grid-column: 1 / -1; }
+  .proj__body > .crumbs { grid-column: 1; align-self: center; }
+  .proj__body > .crumbs + .project-head, .proj__body > .crumbs + .client-flag { grid-column: 2; }
+  .proj .crumbs > [aria-current] { display: none; }
+  .project-head__main { display: flex; align-items: baseline; gap: var(--space-md); }
+  .project-head__title { flex: 0 1 auto; font-size: var(--text-xl); }
+  .project-head__meta { flex: 1 1 auto; min-width: 0; }
+  .journey { gap: var(--space-xs) var(--space-lg); padding: var(--space-sm) var(--space-md); }
+  .journey .track__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .journey .track__name { font-size: var(--text-2xs); }
+  .journey .track li.is-now .track__name { font-size: var(--text-xs); }
+  .journey .now { display: flex; align-items: baseline; gap: var(--space-xs); }
+  .journey .now__label { flex: none; }
+  .journey .now__text { font-size: var(--text-sm); }
+  .proj .tabs__item { min-height: 36px; }
+}
+
+/* ---- 브리프 탭 ----
+ * 본문 폭 960px 아래(1280 창)에서는 두 칸(무엇을·어디에 | 어떤 느낌으로)이 한 줄로 쌓여 길어졌다. 데스크톱에서는 늘 두 칸 */
+@media (min-width: 60.001rem) {
+  .proj .split { gap: var(--space-lg); grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); }
+  .proj .paper { padding: var(--space-md); }
+  .brief-view { gap: var(--space-sm); }
+  .brief-view__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0; }
+  .brief-view__col:first-child { padding-right: var(--space-md); }
+  .brief-view__col:last-child { padding-left: var(--space-md); border-left: 1px solid var(--color-rule); }
+  .brief-view__col { gap: var(--space-xs); }
+  .brief-box { padding: var(--space-xs) var(--space-sm); }
+  .brief-box--grow { min-height: 0; }
+  .brief-kws { gap: var(--space-xs); }
+  .proj .split > aside { gap: var(--space-md); }
+  .proj .side-block { padding-top: var(--space-sm); }
+  .proj .mini-people li { min-height: 32px; }
+}
+
+/* ---- 자료 탭: 올리기 칸의 종류 고르기를 낮은 카드로 (설명은 한 줄) ---- */
+@media (min-width: 60.001rem) {
+  .proj .panel { padding: var(--space-md); }
+  .proj .choice-cards { gap: var(--space-xs); }
+  .proj .choice-card { padding: var(--space-xs) var(--space-sm) var(--space-xs) calc(var(--space-sm) + 26px); gap: 0; }
+  .proj .choice-card input { left: var(--space-sm); top: calc(var(--space-xs) + 3px); }
+  .proj .choice-card__help { font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ---- 프로젝트 설정 탭 (기록·견적서 등) ---- */
+@media (min-width: 60.001rem) {
+  .psettings { grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-md); }
+  .psettings__item { min-height: 32px; }
+  .psettings__body { gap: var(--space-xs); }
+  /* 왼쪽 목록에 지금 칸이 칠해져 있어 제목은 화면 읽기에만 남긴다 */
+  .psettings__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* 기록: 한 쪽 10줄이 스크롤 없이 들어가게 줄 높이를 줄이고, 상자 자체 스크롤(최대 높이)은 없앤다 */
+  .proj .timeline-box { max-height: none; overflow: visible; padding: 0 var(--space-md); }
+  .proj .timeline li { padding: 6px 0; grid-template-columns: 8.5rem minmax(0, 1fr); font-size: var(--text-sm); line-height: 1.4; }
+  .proj .timeline time { line-height: 1.4; }
+  .proj .timeline-box--paged .timeline { min-height: calc(10 * 36px); }
+  .proj .timeline-box--paged .timeline li { height: 36px; contain-intrinsic-size: auto 36px; }
+  .proj .timeline-box--paged .timeline time { inline-size: 8rem; }
+  .proj .timeline li > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proj .activity-tools { padding: var(--space-2xs) var(--space-md); }
+  .proj .psettings__body .stack-lg { gap: var(--space-xs); }
+}
+
+/* ---- 견적서 ----
+ * 항목 줄(최소 32rem)이 카드보다 넓어 옆으로 넘쳤고, 부가세·합계·메모·단추가 한 줄씩 쌓여 길었다.
+ * 데스크톱: AI 비용 칸을 좁히고, [부가세 | 합계]·[메모 | 단추]를 한 줄씩 나란히 둔다 */
+@media (min-width: 60.001rem) {
+  /* 견적서가 판 폭을 다 쓰고, AI 비용은 그 아래 한 줄 띠(숫자 셋 나란히)로 */
+  .quote-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+  .quote-aicost { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-md); }
+  .quote-aicost .quote-aicost__title { margin: 0; }
+  .quote-aicost .stack-lg { gap: var(--space-xs); }
+  .quote-aicost .ai-cost__sum { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .quote-aicost .ai-cost__sum p { padding: var(--space-2xs) var(--space-sm); flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-xs); }
+  .quote-aicost .ai-cost__sum p + p { border-top: 0; border-left: 1px solid var(--color-rule); }
+  .quote-aicost .ai-cost__sum p:nth-child(3) { grid-column: auto; }
+  .quote-aicost .ai-cost__sum b { font-size: var(--text-md); }
+  .quote-aicost .ai-cost__sum p.ai-cost__empty { display: none; } /* 빈 안내는 숫자 0장이 이미 말한다 */
+  .quote-card { padding: var(--space-sm) var(--space-md); }
+  .quote-item { grid-template-columns: minmax(6rem, 1fr) 3.5rem 6.5rem 6.5rem 32px; }
+  .quote-item .icon-btn { width: 32px; height: 32px; }
+  .receipt.stack-lg { grid-template-columns: minmax(0, 1fr) minmax(0, auto); grid-template-areas: "head st" "items items" "vat sum" "memo sum" "memo act"; gap: var(--space-sm) var(--space-lg); }
+  .receipt.stack-lg > * { grid-column: 1 / -1; }
+  .receipt.stack-lg > p.muted[role=status] { grid-area: st; max-width: 18rem; align-self: center; text-align: right; }
+  .receipt.stack-lg > .receipt__head { grid-area: head; }
+  .receipt.stack-lg > fieldset.receipt__items { grid-area: items; }
+  .receipt.stack-lg > .receipt__vat { grid-area: vat; align-self: start; }
+  .receipt.stack-lg > .quote-sum { grid-area: sum; align-self: start; }
+  .receipt.stack-lg > div.field { grid-area: memo; }
+  .receipt.stack-lg > .quote-actions { grid-area: act; align-self: end; justify-content: flex-end; }
+  .receipt .field textarea.input { min-height: 2.5rem; max-height: 6rem; field-sizing: content; }
+  .receipt__head { padding-bottom: var(--space-xs); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-md); }
+  .receipt__head > .receipt__title { flex: 1 1 10rem; font-size: var(--text-lg); }
+  .receipt__head > .receipt__meta { flex: none; }
+  .receipt.stack-lg { row-gap: var(--space-xs); }
+  .receipt > p.muted[role=status] { font-size: var(--text-sm); }
+  .receipt .field .field__help:not(.is-error) { display: none; }
+  .receipt__sum .quote-sum__total { font-size: var(--text-lg); }
+  .receipt__items .quote-items__add { padding-top: var(--space-xs); }
+  .receipt__items .quote-items__add .btn { min-height: 34px; }
+  #quote-price-help { display: none; } /* 한도는 넘으면 입력 칸이 알려 준다 */
+  .quote-aicost__title { margin-bottom: var(--space-xs); font-size: var(--text-md); }
+}
+
+/* 떠 있는 큰 창(설정·쪽지) 한 크기: 데스크톱 앱(일렉트론)처럼 창을 거의 꽉 채운다. 둘이 같은 자리·크기라 오갈 때 창이 출렁이지 않는다 */
+:root { --float-w: min(84rem, 100dvw / var(--ui-zoom, 1) - 2 * var(--space-md)); --float-h: calc(100dvh / var(--ui-zoom, 1) - 2 * var(--space-md)); }
+@media (min-width: 60.001rem) {
+  .dialog:has(.dm) { width: var(--float-w); block-size: var(--float-h); border-radius: var(--radius-card); }
+}
+
+
+/* 단축키 창(Ctrl+/): 표 여러 개를 세 단으로 흘리고 줄 높이를 줄인다 (예전 2200px 한 줄 목록) */
+@media (min-width: 60.001rem) {
+  .dialog .stack-lg:has(> table) { display: block; columns: 3 16rem; column-gap: var(--space-lg); }
+  .dialog .stack-lg:has(> table) > table { margin-bottom: var(--space-sm); width: 100%; }
+  .dialog .stack-lg:has(> table) tr { break-inside: avoid; }
+  .dialog .stack-lg:has(> table) .kbd-caption { break-after: avoid; }
+  .dialog .stack-lg:has(> table) td:first-child { width: 48%; }
+  .dialog .stack-lg:has(> table) td { line-height: 1.3; }
+  .dialog .stack-lg:has(> table) td { padding-block: 2px; font-size: var(--text-xs); }
+  .dialog .stack-lg:has(> table) .kbd-caption { padding-block: 0 var(--space-2xs); }
+  .dialog .stack-lg:has(> table) kbd { min-height: 0; padding-block: 0; font-size: var(--text-xs); }
+}
+
+
+/* 가입 카드: 1280×800에서 가입 단추 아래(구글·로그인 전환)가 화면 밖이었다. 입력 칸·간격을 한 단계 줄인다 */
+@media (min-width: 60.001rem) {
+  .auth:has(.auth__card--signup) { padding-block: var(--space-md); }
+  .auth__card--signup { padding: var(--space-md) var(--space-lg); gap: var(--space-xs); }
+  .auth__card--signup h1 { font-size: var(--text-xl); }
+  .auth__card--signup .input { min-height: 40px; padding-block: 8px; }
+  .auth__card--signup .field__help { font-size: var(--text-xs); }
+  .auth__card--signup .auth__consent { padding-block: 2px; }
+  .auth__card--signup .auth__consent-row { min-height: 0; }
+  .auth__card--signup .auth__consent .check { min-height: 36px; }
+}
+
+/* 도움말: 질문 묶음을 세 단 격자로 (한 줄로 쌓으면 2000px). 답을 펼치면 그 칸만 길어진다 */
+@media (min-width: 60.001rem) {
+  .legal__doc:has(.help__group) { width: min(100%, 76rem); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md) var(--space-lg); padding: var(--space-lg); align-items: start; }
+  .legal:has(.help__group) { padding-block: var(--space-md); }
+  .legal__doc:has(.help__group) > :not(.help__group) { grid-column: 1 / -1; }
+  .legal__doc:has(.help__group) > a.btn { justify-self: start; }
+  .help__group { gap: 0; }
+  .help__group h2 { margin-bottom: var(--space-2xs); font-size: var(--text-md); }
+  .help__qa summary { min-height: 36px; padding-block: 4px; font-size: var(--text-sm); }
+}
+
+/* 단축키 창은 표 세 단이 들어가게 넓힌다 */
+@media (min-width: 60.001rem) { .dialog:has(.kbd-caption) { width: min(100% - 2 * var(--space-md), 64rem); } }
+
+/* ---- 시안 탭 ----
+ * [목록 | 시안 | AI 비용] 세 칸이라 가운데 시안 칸이 350px로 좁아 그림·단추·의견이 세로로 길게 쌓였다.
+ * 데스크톱: AI 비용을 왼쪽 목록 아래로 옮기고, 시안 칸은 [그림·단추 | 의견] 두 칸으로 */
+@media (min-width: 60.001rem) {
+  .drafts.drafts--wing { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-md); }
+  .drafts--wing > .drafts-side { grid-column: 1; grid-row: 1; }
+  .drafts--wing > .cost-wing { grid-column: 1; grid-row: 2; position: static; padding: var(--space-xs) var(--space-sm); }
+  .drafts--wing > :not(.drafts-side):not(.cost-wing) { grid-column: 2; grid-row: 1 / span 2; min-width: 0; padding: var(--space-sm) var(--space-md); }
+  .drafts .draft-list__item { padding-block: var(--space-2xs); }
+  /* 시안 묶음이 많으면 목록만 남는 높이 안에서 넘긴다 (머리·비용 칸 높이를 뺀 만큼) */
+  .drafts .drafts-side .drafts-scroll { max-height: calc(100dvh / var(--ui-zoom, 1) - 30rem); }
+  .drafts--wing > .cost-wing { gap: 0; font-size: var(--text-sm); line-height: 1.35; }
+  .drafts--wing > .cost-wing .cost-wing__total b { font-size: var(--text-lg); }
+  .drafts--wing > .cost-wing .allowance { gap: 0; }
+  .drafts--wing > .cost-wing .cost-wing__list { font-size: var(--text-xs); margin-top: var(--space-2xs); padding-top: var(--space-2xs); }
+  .drafts--wing > .cost-wing .cost-wing__list li:nth-child(n + 4) { display: none; }
+  .drafts article.stack-lg { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--space-sm) var(--space-lg); align-items: start; }
+  .drafts article.stack-lg > * { grid-column: 1; }
+  .drafts article.stack-lg > .talk { grid-column: 2; grid-row: 1 / span 6; padding-top: 0; border-top: 0; padding-left: var(--space-lg); border-left: 1px solid var(--color-rule); gap: var(--space-sm); }
+  .drafts .shots--draft { gap: var(--space-sm); }
+  .drafts .talk__list.drafts-scroll { max-height: 22rem; }
+}
+
+/* ---- 납품 탭: 회차 상자를 [파일·단추 | 의견] 두 칸으로, 파일 그림은 작게 (한 줄에 대여섯 장) ---- */
+@media (min-width: 60.001rem) {
+  .proj .paper:has(> .deliveries-gallery) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-sm) var(--space-lg); align-items: start; }
+  .proj .paper:has(> .deliveries-gallery) > * { grid-column: 1; }
+  .proj .paper:has(> .deliveries-gallery) > .talk { grid-column: 2; grid-row: 1 / span 6; padding-top: 0; border-top: 0; padding-left: var(--space-lg); border-left: 1px solid var(--color-rule); gap: var(--space-sm); }
+  /* 한 쪽 6장(Deliveries.tsx PHOTO_PAGE)을 늘 한 줄로 */
+  .deliveries-gallery { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-xs); }
+  .deliveries-gallery .gallery__meta { display: none; } /* 크기는 그림을 열면 보인다 */
+  .deliveries-gallery .gallery__name { font-size: var(--text-sm); -webkit-line-clamp: 1; }
+  .deliveries-gallery .gallery__meta { font-size: var(--text-xs); }
+  .deliveries-gallery .gallery__item .icon-btn { width: 28px; height: 28px; }
+  .proj #tab-panel > .stack-xl:not(.files-split) { gap: var(--space-sm); } /* 자료 탭은 왼쪽 칸이 줄 20개를 걸친 격자라 줄 간격이 쌓여 길어진다 */
+}
+@media (min-width: 60.001rem) {
+  /* 납품 파일 카드: 지우기 단추를 그림 오른쪽 위에 얹고, 이름·크기를 한 줄로 */
+  .deliveries-gallery .gallery__item { position: relative; gap: 2px; }
+  .deliveries-gallery .gallery__item > .icon-btn, .deliveries-gallery .gallery__item > :last-child:has(> .icon-btn) { position: absolute; top: 4px; right: 4px; background: var(--color-cotton); border-radius: var(--radius-input); }
+  .deliveries-gallery .gallery__meta { line-height: 1.2; }
+}
+@media (min-width: 60.001rem) {
+  /* 견적서 아래 AI 비용 띠는 합계만: 버전별 표는 시안 탭 비용 칸과 같은 내역이고, '시안 비용 넣기'가 견적 줄로 옮겨 준다 */
+  .quote-aicost .table-scroll { display: none; }
+  /* 1366×768에서 몇 px씩 넘던 곳 */
+  .drafts .draft-list__new { min-height: 36px; }
+  .drafts--wing > .cost-wing .allowance .muted:last-child { display: none; } /* '수요일 12시 초기화'는 크레딧 칸에 늘 같은 말 */
+}
+
+/* ---- 작업실 홈 옆 칸: 공지·최근 소식 상자 ----
+ * 초대하기 바로 아래 붙여 남은 높이를 끝까지 쓰고(목록만 그 안에서 넘긴다),
+ * '모두 지우기'는 목록 위 한 줄을 따로 먹지 않게 탭 줄 오른쪽 끝에 얹는다.
+ * 이 단추는 최근 소식 목록(HomeFeed) 안에 있어 '최근 소식' 탭일 때만 생긴다 */
+@media (min-width: 60.001rem) {
+  .ws-dash > .dash > aside { display: flex; flex-direction: column; gap: var(--space-sm); }
+  .ws-dash > .dash > aside > section.wing__box { flex: 1 1 0; min-height: 0; position: relative; padding-top: var(--space-xs); }
+  .ws-dash #home-panel { flex: 1 1 0; min-height: 0; }
+  .ws-dash #home-panel > .stack { flex: 1 1 0; min-height: 0; }
+  .ws-dash .home-feed__tools { position: absolute; top: var(--space-xs); right: var(--space-md); height: 44px; align-items: center; }
+  .ws-dash .home-feed__tools .text-btn { font-size: var(--text-sm); }
+  .ws-dash .home-feed { align-content: start; }
+}
+@media (min-width: 60.001rem) {
+  /* 자료 탭 사진 격자: 한 장이 300px까지 커져 두 줄이면 화면을 넘었다. 작은 칸 여러 개로, 지우기 단추는 그림 오른쪽 위에 얹는다 */
+  .files-split .gallery { grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: var(--space-sm); }
+  .files-split [role="tabpanel"] > .stack-xl { gap: var(--space-xs); }
+  .files-split .gallery__item { position: relative; gap: 2px; }
+  .files-split .gallery__item > :last-child:has(.icon-btn), .files-split .gallery__item > .icon-btn { position: absolute; top: 4px; right: 4px; background: var(--color-cotton); border-radius: var(--radius-input); }
+  .files-split .gallery__item .icon-btn { width: 28px; height: 28px; }
+  .files-split .gallery__name { font-size: var(--text-sm); }
+  .files-split .gallery__meta { font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .files-split .pager .icon-btn { width: 28px; height: 28px; }
+  .files-split .files-group__head { min-height: 0; }
+  .files-split .drop { min-height: 0; padding-block: var(--space-md); }
+}
+
+/* ---- 내 홈: 낮은 창(높이 900px 이하, 1280×800·1366×768)에서만 작업실 카드·마감 줄을 낮게 ----
+ * 넓고 높은 창에서는 원래 카드(큰 아이콘 · 이름 아래 역할 · 숫자 · 단계 막대)를 그대로 둔다 */
+@media (min-width: 60.001rem) and (max-height: 900px) {
+  .my-home .my-home__main { row-gap: var(--space-sm); }
+  .my-home .my-home__main > section { gap: var(--space-xs); }
+  .my-home .my-home__ws { gap: var(--space-xs); grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
+  .my-home .my-home__card { position: relative; overflow: hidden; gap: var(--space-2xs) var(--space-sm); padding: var(--space-xs) var(--space-md) var(--space-sm); }
+  .my-home .my-home__mark { width: 32px; height: 32px; font-size: var(--text-md); }
+  .my-home .my-home__name { display: flex; align-items: baseline; gap: var(--space-xs); }
+  .my-home .my-home__name > span { flex: none; font-size: var(--text-sm); }
+  .my-home .my-home__counts { gap: var(--space-sm); }
+  .my-home .my-home__counts b { font-size: var(--text-md); }
+  /* 단계 막대는 카드 밑변에 붙는 얇은 띠로 (따로 한 줄을 먹지 않게) */
+  .my-home .my-home__card > .stage-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; }
+  .my-home .my-home__list { padding-block: 0; }
+  .my-home .my-home__row { padding-block: var(--space-xs); flex-wrap: nowrap; }
+  .my-home .my-home__row .my-home__title { flex: 1 1 0; }
+  .my-home .my-home__row .mini-track { width: 6rem; }
+  .my-home .my-home__row .my-home__due { min-width: 0; margin-left: 0; }
+  .my-home .home-calm { min-height: 0; padding: var(--space-sm) var(--space-md); }
+}
+/* 다가오는 마감 줄의 단계 막대 + 칩 (Home.tsx .my-home__step) */
+.my-home__step { display: inline-flex; align-items: center; gap: var(--space-xs); flex: none; }
+.my-home__step .mini-track { width: 8.5rem; }
+
+/* ---- 내 홈: 큰 화면에서 아래가 비지 않게 화면 바닥까지 채운다 ----
+ * 홈 → 두 칸 격자 → 왼쪽 열의 마지막 줄(다가오는 마감)이 남은 높이를 갖고, 오른쪽 옆 칸 마지막 상자(공지·알림)도 같은 바닥선까지 늘어난다.
+ * 마감 목록 상자는 위에서부터 줄을 쌓고 아래는 상자 안 빈칸으로 남는다 */
+@media (min-width: 60.001rem) {
+  .shell .main > .my-home { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .my-home > .my-home__grid { flex: 1 1 auto; }
+  /* 왼쪽 열 줄: [시작하기 | 바로가기](또는 바로가기만) / 내 작업실 = 2줄, 받은 초대가 있으면 한 줄 더. 마지막 줄(내 작업실)이 남은 높이를 갖는다 */
+  /* 왼쪽 열 줄: [시작하기 | 바로가기](또는 바로가기만) / 내 작업실 / 사용량 추이(있으면 남은 높이), 받은 초대가 있으면 한 줄 더 */
+  .my-home .my-home__main { grid-template-rows: auto 1fr; }
+  .my-home .my-home__main:has(> .usage-trend) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .my-home .my-home__main:has(> section[aria-labelledby="home-invites"]) { grid-template-rows: auto auto 1fr; }
+  .my-home .my-home__main:has(> section[aria-labelledby="home-invites"]):has(> .usage-trend) { grid-template-rows: auto auto auto minmax(0, 1fr); }
+}
+
+/* ---- 작업실 홈, 높은 창(900px 초과): 달력이 화면을 거의 다 먹어 '지금 할 일'이 한 줄 띠로 보였다 ----
+ * 왼쪽 열 높이를 할 일 2 : 달력 3으로 나누고, 할 일 줄은 두 줄 카드(제목 · 할 일 문장 / 단계 막대 · 칩 · 마감)로 키운다.
+ * 할 일이 적으면 줄은 위에서부터 쌓이고 남는 자리는 할 일 칸 안에 남는다 */
+@media (min-width: 60.001rem) and (min-height: 900.001px) {
+  /* 할 일 칸은 내용 높이(줄 5칸)를 다 갖고 달력이 나머지를 쓴다: 2:3으로 자르면 두 줄짜리 할 일이 달력 뒤로 잘렸다 */
+  .ws-dash > .dash > .stack-xl > section:first-child { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; }
+  .ws-dash > .dash > .stack-xl > section:first-child > .todo { flex: 1 1 auto; min-height: 0; overflow: hidden; align-content: start; }
+  .ws-dash > .dash > .stack-xl > section:last-child { flex: 1 1 0; }
+  .ws-dash .todo__item { min-height: 72px; padding: var(--space-sm) var(--space-md); grid-template-columns: minmax(0, 1fr) auto 6rem; gap: var(--space-lg); }
+  .ws-dash .todo__main { display: grid; gap: var(--space-3xs); }
+  .ws-dash .todo__title { max-width: none; font-size: var(--text-lg); }
+  .ws-dash .todo__text { white-space: normal; }
+  .ws-dash .todo__step .mini-track { width: 9rem; }
+  .ws-dash .todo__due { font-size: var(--text-md); }
+}
+
+/* 작업실 홈 '지금 할 일' 머리 단추: 아이콘만 남긴 정사각형 단추 + 쪽 넘김 */
+.dash-tools { align-items: center; }
+.dash-tools__btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; aspect-ratio: 1; padding: 0; justify-content: center; } /* 정사각형 1:1 */
+.dash-tools .pager { display: inline-flex; align-items: center; gap: var(--space-2xs); margin-right: var(--space-xs); font-variant-numeric: tabular-nums; }
+.dash-tools .pager .icon-btn { width: 36px; height: 36px; aspect-ratio: 1; }
+
+/* ---- 내 홈 '내 작업실': [작업실 카드 | 고른 작업실 프로젝트 목록]을 책갈피처럼 맞붙인다. 카드는 한 쪽 3장, 머리의 < 1/2 >로 넘긴다 ---- */
+.my-home__wsrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); align-items: stretch; }
+.my-home section[aria-labelledby="my-ws"] > .bar { align-items: center; }
+.my-home section[aria-labelledby="my-ws"] .pager { display: inline-flex; align-items: center; gap: var(--space-2xs); font-variant-numeric: tabular-nums; }
+.my-home section[aria-labelledby="my-ws"] .pager .icon-btn { width: 36px; height: 36px; }
+@media (min-width: 60.001rem) {
+  /* 카드 칸 : 목록 칸 = 2 : 3, 사이 틈 없이 붙인다 (카드 오른쪽 모서리와 목록 왼쪽 모서리를 펴서 한 상자처럼) */
+  .my-home__wsrow { grid-template-columns: minmax(14rem, 2fr) minmax(0, 3fr); gap: 0; }
+  .my-home__wsrow > .my-home__ws { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
+  .my-home__wsrow > .my-home__ws .my-home__card { border-top-right-radius: 0; border-bottom-right-radius: 0; height: 100%; }
+  .my-home__wsrow > :is(.my-home__list, .home-calm) { margin: 0; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; align-content: start; }
+  .my-home__wsrow .my-home__row { flex-wrap: nowrap; padding-block: var(--space-xs); }
+  .my-home__wsrow .my-home__title { flex: 1 1 0; }
+  .my-home__wsrow .my-home__step .mini-track { width: 6rem; }
+  .my-home__wsrow .my-home__due { min-width: 4.5rem; }
+  /* '내 작업실' 칸이 왼쪽 열 마지막 줄의 남은 높이를 다 쓴다 (예전 '다가오는 마감' 자리) */
+  /* 내 작업실은 내용 높이 그대로 (늘리면 줄이 벌어져 휑했다). 그 아래 빈칸은 다음에 넣을 칸 자리 */
+  .my-home .my-home__pair { align-self: start; }
+  .my-home .my-home__pair > section[aria-labelledby="my-ws"] { display: flex; flex-direction: column; }
+}
+/* 목록 칸 폭으로 접는다: 좁으면(1280 창) 작업실 이름·여덟 칸 막대를 빼고 [제목 | 단계 칩 | 마감]만 */
+.my-home__wsrow > .my-home__list { container: home-projects / inline-size; }
+@container home-projects (max-width: 30rem) {
+  .my-home__wsrow .my-home__row > .muted, .my-home__wsrow .my-home__row > .my-home__client, .my-home__wsrow .my-home__step .mini-track { display: none; }
+  .my-home__wsrow .my-home__due { min-width: 0; }
+}
+@media (min-width: 60.001rem) and (max-height: 900px) {
+  .my-home__wsrow { grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.4fr); }
+  .my-home__wsrow > .my-home__ws .my-home__card { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .my-home__wsrow > .my-home__ws .my-home__counts { gap: var(--space-xs); font-size: var(--text-xs); }
+}
+@media (min-width: 60.001rem) and (max-height: 900px) {
+  .my-home__wsrow .my-home__row { padding-block: 6px; }
+  .my-home__wsrow > .my-home__ws .my-home__card { padding-block: 6px var(--space-xs); }
+  .my-home section[aria-labelledby="my-ws"] .pager .icon-btn { width: 32px; height: 32px; }
+}
+
+/* ---- 홈 옆 칸 '공지·최근 알림' 상자: 화면 바닥까지 내려오고, 안은 넘기지 않는다 ----
+ * 공지가 많으면 예전엔 공지 칸 높이만큼 상자가 길어지거나(내 홈) 칸 안에서 스크롤됐다.
+ * 이제 상자는 남은 높이를 다 쓰고, 들어가는 만큼만 보인다 (전부는 띠 공지의 '자세히'·벨에서) */
+@media (min-width: 60.001rem) {
+  .my-home .my-home__side > :last-child { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .my-home #home-feed-panel { flex: 1 1 0; min-height: 0; }
+  .my-home #home-feed-panel > .feed-stack__pane { position: absolute; inset: 0; overflow: hidden; }
+  .ws-dash #home-panel { overflow: hidden; }
+  :is(.my-home, .ws-dash) .notices { gap: var(--space-sm); }
+  :is(.my-home, .ws-dash) .notices li { padding-bottom: var(--space-sm); }
+  :is(.my-home, .ws-dash) .notices__body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+/* 상자 바닥에서 잘리는 공지는 끝을 흐리게 (뚝 잘린 줄로 보이지 않게) */
+@media (min-width: 60.001rem) {
+  .my-home #home-feed-panel, .ws-dash #home-panel { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent); }
+}
+
+/* 내 홈 프로젝트 목록의 빈 줄(분리선만): 목록이 한 쪽보다 적어도 줄 칸·선을 그대로 둔다 (Home .my-home__blank) */
+.my-home__blank { min-height: 2.75rem; }
+.my-home__list > .my-home__blank:last-child { border-bottom: 0; }
+.my-home__empty .my-home__row { gap: var(--space-xs); }
+@media (min-width: 60.001rem) and (max-height: 900px) { .my-home__blank { min-height: 40px; } }
+
+/* ---- '내 작업실' 카드와 옆 프로젝트 목록을 한 상자 모양으로 ----
+ * 목록 줄은 카드 수 × 2줄(--rows)이 상자 높이를 똑같이 나눠 갖고(줄 선이 위아래로 고르게), 안쪽 여백은 카드와 같게.
+ * 카드는 목록 높이만큼 늘어날 때 빈 자리가 아래에 몰리지 않게 이름 줄 · 숫자 · 단계 막대를 위아래로 펼친다 */
+@media (min-width: 60.001rem) {
+  .my-home__wsrow > .my-home__list { display: grid; grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr)); padding: 0 var(--space-lg); background: var(--color-cotton); border-color: var(--color-rule-2); }
+  .my-home__wsrow > .my-home__list > li { display: flex; align-items: center; min-height: 0; }
+  .my-home__wsrow > .my-home__list > li > .my-home__row { flex: 1 1 auto; min-width: 0; }
+  .my-home__wsrow > .my-home__list > .my-home__blank { min-height: 0; }
+  .my-home__wsrow > .my-home__ws .my-home__card { align-content: space-between; }
+}
+
+/* ---- 내 홈 '이번 달 사용량' 막대 (widgets/UsageTrend.tsx) ----
+ * 한 계열 · 한 색(강조색), 막대는 바닥에 붙고 위 끝만 4px 둥글게, 막대 사이 2px. 격자·축은 흐리게.
+ * 오늘 막대는 진하게, 아직 오지 않은 날은 빈 칸. 칸 높이는 홈 격자가 정하고(남은 높이), 그래프가 그 높이를 채운다 */
+.usage-trend { display: flex; flex-direction: column; gap: var(--space-xs); min-height: 9rem; }
+.usage-trend__head { display: flex; align-items: baseline; gap: var(--space-sm); }
+.usage-trend__head .wing__title { margin: 0; }
+.usage-trend__sum { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.usage-trend__sum b { color: var(--color-ink); font-size: var(--text-md); }
+.usage-trend__more { margin-left: auto; font-size: var(--text-sm); }
+.usage-trend__plot { position: relative; flex: 1 1 auto; min-height: 5rem; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; }
+.usage-trend__max { position: absolute; top: -2px; left: 0; font-size: var(--text-2xs); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.usage-trend__bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; align-items: end; padding-top: var(--space-sm); border-bottom: 1px solid var(--color-rule); background: repeating-linear-gradient(to top, transparent 0, transparent calc(50% - 1px), var(--color-rule) calc(50% - 1px), var(--color-rule) 50%); background-clip: content-box; }
+.usage-trend__col { height: 100%; display: flex; align-items: flex-end; border-radius: 4px 4px 0 0; cursor: default; }
+.usage-trend__col:hover { background: color-mix(in oklab, var(--color-ink) 6%, transparent); }
+.usage-trend__col i { display: block; width: 100%; max-width: 18px; margin-inline: auto; border-radius: 4px 4px 0 0; background: color-mix(in oklab, var(--color-accent-2) 70%, var(--color-paper)); }
+.usage-trend__col.is-today i { background: var(--color-accent-2); }
+.usage-trend__col.is-today { box-shadow: inset 0 -2px 0 var(--color-accent-2); }
+.usage-trend__axis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; font-size: var(--text-2xs); color: var(--color-muted); text-align: center; font-variant-numeric: tabular-nums; }
+.usage-trend__empty { margin: 0; font-size: var(--text-sm); }
+/* 사용량 그래프가 있으면 '내 작업실'은 낮은 카드로 (그래프가 남은 높이를 갖게). 그래프는 줄어들 수 있다.
+ * 낮은 창(높이 900px 이하: 1280×800·1366×768)은 시작하기·바로가기·작업실만으로 꽉 차 그래프 자리가 없어 숨긴다 */
+@media (min-width: 60.001rem) and (max-height: 900px) { .my-home .usage-trend { display: none; } }
+@media (min-width: 60.001rem) and (min-height: 900.001px) {
+  .usage-trend { min-height: 0; overflow: hidden; }
+  .usage-trend__plot { min-height: 3.5rem; }
+  .my-home__main:has(> .usage-trend) .my-home__wsrow { grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.6fr); }
+  .my-home__main:has(> .usage-trend) .my-home__card { gap: var(--space-2xs) var(--space-sm); padding: 6px var(--space-md) var(--space-sm); }
+  .my-home__main:has(> .usage-trend) .my-home__mark { width: 32px; height: 32px; font-size: var(--text-md); }
+  .my-home__main:has(> .usage-trend) .my-home__name { display: flex; align-items: baseline; gap: var(--space-xs); }
+  .my-home__main:has(> .usage-trend) .my-home__name > span { flex: none; font-size: var(--text-sm); }
+  .my-home__main:has(> .usage-trend) .my-home__counts { gap: var(--space-xs); font-size: var(--text-xs); }
+  .my-home__main:has(> .usage-trend) .my-home__counts b { font-size: var(--text-md); }
+  .my-home__main:has(> .usage-trend) .my-home__card > .stage-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; }
+  .my-home__main:has(> .usage-trend) .my-home__card { position: relative; overflow: hidden; }
+  .my-home__main:has(> .usage-trend) .my-home__wsrow .my-home__row { padding-block: 6px; }
+}
+
+/* ---- 내 홈: 좁은 창·큰 글자에서 ----
+ * 옆 칸은 창 폭에 비례(15~19rem), '내 작업실'은 칸이 좁으면 [카드 두 장 / 아래 목록 전체 폭]으로 쌓는다 (목록 제목이 사라지고 마감이 상자 밖으로 나갔다).
+ * 그래프 날짜 숫자는 꺾지 않는다 (좁은 칸에서 '10'이 '1/0' 두 줄이 됐다) */
+@media (min-width: 60.001rem) {
+  .my-home .my-home__grid { grid-template-columns: minmax(0, 1fr) clamp(15rem, 26%, 19rem); }
+  .my-home section[aria-labelledby="my-ws"] { container: ws-sec / inline-size; }
+  .usage-trend__axis span { white-space: nowrap; overflow: visible; }
+  .my-home__wsrow .my-home__due { white-space: nowrap; flex: none; }
+}
+@container ws-sec (max-width: 32rem) {
+  .my-home__wsrow { grid-template-columns: minmax(0, 1fr) !important; gap: var(--space-xs) !important; }
+  .my-home__wsrow > .my-home__ws { grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)) !important; }
+  .my-home__wsrow > .my-home__ws .my-home__card { border-radius: var(--radius-card) !important; height: auto; }
+  .my-home__wsrow > .my-home__list { border-left: 1px solid var(--color-rule-2) !important; border-radius: var(--radius-card) !important; grid-template-rows: none !important; }
+}
+
+/* ---- 작업실 홈: 달력이 눌리지 않게 ----
+ * 본문 폭 900px 이하에서 [할 일·달력 | 초대·공지]가 한 줄로 쌓이며 초대 칸이 아래로 내려가, 할 일(빈 줄 포함 5칸)과 초대 칸 사이에서 달력이 찌그러졌다.
+ * 데스크톱에서는 옆 칸을 좁혀 늘 두 칸으로 두고, 달력은 최소 높이를 지키며, 모자라면 할 일 칸의 빈 줄부터 잘린다 */
+@media (min-width: 60.001rem) {
+  .ws-dash > .dash { grid-template-columns: minmax(0, 1fr) clamp(16.5rem, 28%, 20rem) !important; }
+  /* 할 일은 한 쪽 3줄(TODO_PAGE)이라 줄이지 않는다: 줄일 수 있게 두면 낮은 창에서 달력 최소 높이에 밀려 줄이 통째로 사라졌다. 달력이 남은 높이를 쓴다 */
+  .ws-dash > .dash > .stack-xl > section:first-child { flex: none; min-height: 0; overflow: hidden; }
+  .ws-dash > .dash > .stack-xl > section:last-child { flex: 1 1 0; min-height: 14rem; }
+}
+
+/* ---- 작업실 홈 할 일 줄: 담당자 얼굴을 제목 옆에 (문장 아래 세 번째 줄로 내려가 줄이 길어졌다) ---- */
+@media (min-width: 60.001rem) {
+  .ws-dash .todo__main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-xs); row-gap: 2px; }
+  .ws-dash .todo__main > .todo__title { grid-column: 1; grid-row: 1; }
+  .ws-dash .todo__main > .home-todo__faces { grid-column: 2; grid-row: 1; justify-self: start; }
+  .ws-dash .todo__main > .todo__text { grid-column: 1 / -1; grid-row: 2; }
+}
+/* 낮은 창: 한 줄 [제목 · 얼굴 · 문장] */
+@media (min-width: 60.001rem) and (max-height: 900px) {
+  .ws-dash .todo__main { grid-template-columns: auto auto minmax(0, 1fr); }
+  .ws-dash .todo__main > .todo__text { grid-column: 3; grid-row: 1; }
+  /* 제목 max-width 45%는 auto 칸 안에서 기준이 없어 "캔..."처럼 한 글자로 잘렸다: 제목은 다 보이고 문장이 줄어든다 */
+  .ws-dash .todo__main > .todo__title { max-width: none; }
+}
+/* 높은 창: 할 일 줄 높이 */
+@media (min-width: 60.001rem) and (min-height: 900.001px) {
+  .ws-dash .todo__item { min-height: 68px; padding-block: var(--space-xs); }
+  .ws-dash .home-todo__faces { margin-top: 0; }
+}
+
+/* ---- '내 작업실' 책갈피: 고른 카드는 목록과 같은 바탕에 오른쪽 선이 없어 목록과 한 장으로 이어지고, 안 고른 카드는 흐린 바탕의 탭 ----
+ * 카드 오른쪽 › 단추가 작업실 홈으로 간다 (카드 자체는 고르기). 목록이 넘치면 마지막 줄이 < 1/2 > 쪽 넘김 */
+.my-home__open { position: absolute; top: var(--space-2xs); right: var(--space-2xs); z-index: 1; }
+.my-home__more { display: flex; justify-content: center; align-items: center; }
+.my-home__more .pager { display: inline-flex; align-items: center; gap: var(--space-2xs); font-variant-numeric: tabular-nums; }
+/* 넘김 줄 단추가 크면(터치 최소 높이) 목록 줄이 모두 같은 높이(1fr)라 줄 전체가 커진다: 줄 높이 안에 들게 */
+.my-home section[aria-labelledby="my-ws"] .my-home__more .pager .icon-btn { width: 28px; height: 28px; min-width: 0; min-height: 0; }
+.my-home__more .pager { min-height: 0; padding: 0; }
+@media (min-width: 60.001rem) {
+  .my-home__wsrow > .my-home__list { border-left: 1px solid var(--color-rule-2); }
+  .my-home__wsrow > .my-home__ws > .my-home__cardwrap:not(.is-picked) .my-home__card { background: var(--color-paper-2); color: var(--color-ink-2); }
+  .my-home__wsrow > .my-home__ws > .my-home__cardwrap:not(.is-picked) .my-home__card:hover { background: var(--color-cotton); }
+  .my-home__wsrow > .my-home__ws > .is-picked { z-index: 1; margin-right: -1px; }
+  .my-home__wsrow > .my-home__ws > .is-picked .my-home__card { background: var(--color-cotton); border-right-color: var(--color-cotton); }
+}
+@container ws-sec (max-width: 32rem) {
+  .my-home__wsrow > .my-home__ws > .is-picked { margin-right: 0; }
+  .my-home__wsrow > .my-home__ws > .is-picked .my-home__card { border-right-color: var(--color-rule-2); box-shadow: inset 0 0 0 1px var(--color-ink); }
+}
+
+/* '내 작업실' 빈 카드 자리: 작업실이 3개보다 적어도 칸 높이는 3장만큼 (Home WS_PAGE). 카드 줄은 같은 높이로 나눈다 */
+@media (min-width: 60.001rem) {
+  .my-home__wsrow > .my-home__ws { grid-auto-rows: minmax(0, 1fr); }
+  .my-home__wsblank { border: 1px dashed var(--color-rule); border-right: 0; border-radius: var(--radius-card) 0 0 var(--radius-card); }
+}
+@container ws-sec (max-width: 32rem) { .my-home__wsblank { display: none; } }
+/* 낮은 창(1366×768): 카드 2장 + 목록 4줄이 화면 안에 들게 줄·카드 여백을 줄인다 */
+@media (min-width: 60.001rem) and (max-height: 900px) {
+  .my-home__wsrow .my-home__row { padding-block: 2px; }
+  .my-home__wsrow > .my-home__ws .my-home__card { padding-block: 4px 8px; row-gap: 2px; }
+  .my-home__wsrow > .my-home__ws .my-home__mark { width: 28px; height: 28px; font-size: var(--text-sm); }
+}
+.quick-tile:disabled { opacity: 0.5; cursor: default; }
+/* 작업실이 없을 때 첫 카드: 카드 칸을 꽉 채운 만들기 단추 (원래 카드의 격자·여백 규칙보다 앞서게 선택자를 길게) */
+.my-home .my-home__ws .my-home__card.my-home__card--create { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); width: 100%; height: 100%; font-size: var(--text-xl, var(--text-lg)); }
+.my-home__card--create .icon { width: 32px; height: 32px; }

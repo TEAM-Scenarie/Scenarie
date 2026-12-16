@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -8 2020 390" width="2020" height="390" fill="none" stroke="#000" stroke-width="24" role="img" aria-label="Scenarié">
+  <!-- 원본 로고 PNG(3000px, 가는 선)를 같은 뼈대로 다시 그리고 획만 굵게 했다. 크기를 바꿔도 깨지지 않는다 -->
+  <defs><clipPath id="band"><rect x="-10" y="83" width="2020" height="292"/></clipPath></defs>
+  <path d="M207 138C180 103 148 88 108 88C55 88 22 115 22 157C22 197 55 210 95 218L145 229C187 238 213 258 213 298C213 345 170 370 110 370C62 370 28 352 8 316"/>
+  <path d="M530 157A140 140 0 1 0 535 299"/>
+  <g clip-path="url(#band)">
+    <path d="M791 95H611V363H791M611 229H791"/>
+    <path d="M866 375V83M866 95L1073 363M1073 83V375"/>
+    <path d="M1139 375L1260 88L1376 375"/>
+    <path d="M1448 375V95H1564A78 78 0 0 1 1564 251H1448M1572 251L1642 375"/>
+    <path d="M1726 83V375"/>
+    <path d="M1998 95H1818V363H1998M1818 229H1998"/>
+  </g>
+  <path d="M1903 58L1952 0"/>
+</svg>

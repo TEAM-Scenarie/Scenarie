@@ -1,0 +1,10 @@
+/* 크게 보기의 점진 표시 (Thumb.tsx): 흐린 썸네일을 아래에 깔고 크게 보기용(1600px)을 위에 겹친다.
+   크게 보기용이 다 그려지기 전에는 위 사진이 투명해서 흐린 썸네일이 보이고, 그려지면 살짝 페이드인한다 */
+.thumb-progressive { display: grid; }
+.thumb-progressive > .thumb { grid-area: 1 / 1; }
+.thumb-progressive__blur { filter: blur(12px); transform: scale(1.02); }
+.thumb-progressive > .thumb:not(.thumb-progressive__blur) { opacity: 0; transition: opacity 0.2s ease-out; }
+.thumb-progressive.is-sharp > .thumb { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .thumb-progressive > .thumb:not(.thumb-progressive__blur) { transition: none; }
+}

@@ -1,0 +1,1760 @@
+// Scenarié 데이터 모델 — Scenarie_Plan/03_erd.md 기준 (1차 + 2차 AI 시안 + 3차 사용량·정산·납품·공유)
+// Prisma 7: 클라이언트 코드를 src/generated/prisma에 TypeScript로 만든다 (git에 넣지 않는다, npm run prisma:generate).
+// 앱은 CommonJS라 moduleFormat을 cjs로, 파일 사이 import에는 확장자를 붙이지 않는다(컴파일된 .js가 .ts를 찾지 않게). DB 주소는 prisma.config.ts(마이그레이션)와 prisma.service.ts(드라이버 어댑터)가 읽는다
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ---------- Enums ----------
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  WITHDRAWN
+}
+
+enum AuthProviderType {
+  GOOGLE // 소셜 로그인은 구글만 지원 (제공자를 늘리면 여기에 추가)
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+  CHANGE_EMAIL // 이메일 주소 변경 확인 (새 주소로 보내는 링크, email_tokens.new_email에 바꿀 주소)
+}
+
+enum BusinessType {
+  FREELANCER
+  STUDIO
+  AGENCY
+}
+
+enum WorkspaceRole {
+  OWNER
+  MANAGER
+  MEMBER
+}
+
+enum InvitationType {
+  WORKSPACE
+  PROJECT_CLIENT
+}
+
+enum InvitationRole {
+  MANAGER
+  MEMBER
+  CLIENT
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED // 초대한 쪽이 취소
+  DECLINED // 초대받은 쪽이 거절
+  EXPIRED // (예약) 만료는 조회 시 expires_at으로 판단
+}
+
+enum ProjectStatus {
+  DRAFT
+  BRIEFING
+  DRAFTING
+  REVIEW
+  APPROVED
+  PRODUCTION
+  DELIVERED
+  CLOSED
+}
+
+enum ProjectMemberRole {
+  ASSIGNEE
+  CLIENT
+}
+
+enum FileKind {
+  PRODUCT_PHOTO
+  REFERENCE
+  ETC
+  DRAFT_IMAGE // AI가 만든 시안 이미지 (사용자가 직접 올릴 수 없음, draft_version_id로 버전에 묶임)
+  DELIVERABLE // 납품 파일 (납품 API로만 올림, delivery_id로 납품 회차에 묶임)
+}
+
+// ---------- 2차: AI 시안 ----------
+
+/// 시안 묶음 상태
+enum DraftStatus {
+  OPEN // 작업 중 (새 버전을 만들 수 있음)
+  APPROVED // 광고주가 이 묶음의 한 버전을 승인함 (더 이상 새 버전 없음)
+  ARCHIVED // 쓰지 않기로 한 방향
+}
+
+/// 시안 버전의 이미지 생성 상태
+enum DraftVersionStatus {
+  QUEUED // 작업 큐에서 대기
+  GENERATING // AI가 만드는 중
+  READY // 이미지 준비 완료
+  FAILED // 재시도까지 모두 실패
+  CANCELLED // 생성 도중 취소됨 (요청자·MANAGER·담당자의 취소, 또는 프로젝트 삭제). 재시도 API로 다시 만들 수 있다
+}
+
+/// 시안 버전의 검토 상태 (광고주에게 보이는지, 결정됐는지)
+enum ReviewStatus {
+  INTERNAL // 제작자 팀 내부 작업본 (광고주에게 보이지 않음)
+  IN_REVIEW // 광고주에게 검토 요청됨
+  CHANGES_REQUESTED // 광고주가 수정을 요청함
+  APPROVED // 광고주가 승인함
+  SUPERSEDED // 검토가 끝남: 같은 묶음의 다른 버전이 승인됐거나 묶음이 보관돼 더 이상 승인·수정 요청을 받지 않음 (승인 취소로 IN_REVIEW에 돌아올 수 있음)
+}
+
+/// AI 생성 작업 상태
+enum GenerationJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED // 취소됨 (error_code: CANCELLED = 사용자가 취소, PROJECT_DELETED = 프로젝트 삭제). 청구하지 않는다
+}
+
+// ---------- 3차: 사용량·정산·납품·공유 ----------
+
+/// AI 사용량 원장 항목 종류
+enum UsageEntryType {
+  RESERVE // 생성 요청 시 예약 (생성 중 금액·크레딧 계산에 포함, 청구는 아직 아님)
+  CONFIRM // 생성 성공 → 확정 (청구 대상)
+  RELEASE // 생성 실패·덜 만들어진 장수 → 예약 반환 (청구하지 않음)
+}
+
+/// 납품 회차 상태
+enum DeliveryStatus {
+  PREPARING // 제작자 팀이 파일을 올리는 중 (광고주에게 보이지 않음)
+  SENT // 광고주에게 납품함
+  ACCEPTED // 광고주가 수령 확인함 (또는 응답이 없어 기한이 지나 자동으로 확정됨: auto_accepted)
+  REVISION_REQUESTED // 광고주가 수정을 요청함 → 다음 회차로 다시 납품
+  DISCARDED // 납품 전(PREPARING)에 제작자 팀이 폐기함 (광고주에게 보이지 않음, 파일은 소프트 삭제)
+}
+
+// ---------- Users & Auth ----------
+
+model User {
+  id                  BigInt     @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId            String     @unique @map("public_id") @db.Char(26)
+  // UID: 게임처럼 남에게 알려 주고 초대받는 9자리 숫자 (첫 자리 0 아님). public_id(26자 ULID)는 사람이 불러 주기에 길어서 따로 둔다.
+  // 앱은 만들 때 crypto 난수로 뽑아 넣는다 (domains/users/uid.ts newUid·createWithUid). DB 기본값(RAND)은 앱을 거치지 않고
+  // 사용자를 넣는 곳(테스트 준비 데이터 등)에서도 NOT NULL을 채우기 위한 것이다. 겹치면 UNIQUE가 막고 앱은 다시 뽑는다.
+  // 탈퇴해도 지우거나 바꾸지 않는다 (찾기·초대에서는 활성 계정만 본다, uid.ts findableUserWhere)
+  uid                 String     @unique @default(dbgenerated("(cast(floor((100000000 + (rand() * 900000000))) as char(9) charset utf8mb4))")) @db.Char(9)
+  // 비교 규칙은 utf8mb4_0900_bin (글자 그대로 비교). Prisma 스키마로는 적을 수 없어 마이그레이션
+  // 20261031120000_email_binary_collation_refresh_token_indexes에서 바꾼다. 값은 앱에서 한 가지 표기로 맞춰 저장한다
+  // (core/common/utils/account-email.ts). auth_providers.email·email_tokens.new_email·invitations.email도 같다.
+  // 로그인·비밀번호 찾기는 입력을 같은 표기로 맞춘 뒤 글자 그대로 찾으므로, 저장하는 모든 경로가 canonicalEmail을 거쳐야 한다.
+  // [규칙을 바꿀 때] 표기 규칙(canonicalEmail·isAccountEmail)을 바꾸면 이미 저장된 값이 새 표기와 달라 찾아지지 않을 수 있다.
+  // 규칙을 바꾸는 마이그레이션에서 기존 행을 새 표기로 옮기거나, 옮길 수 없는 행을 먼저 찾아 정리해야 한다.
+  email               String     @unique @db.VarChar(255)
+  passwordHash        String?    @map("password_hash") @db.VarChar(255)
+  name                String     @db.VarChar(50)
+  phone               String?    @db.VarChar(255) // 암호화한 값 (core/common/utils/pii.ts)
+  // 프로필 (domains/users/profile.ts). nickname = 계정 별명: 이름 대신 화면에 보인다 (작업실 별명이 있으면 그 작업실에서는 그것)
+  nickname            String?    @db.VarChar(30)
+  title               String?    @db.VarChar(50) // 직함 (예: 촬영 감독)
+  bio                 String?    @db.VarChar(300) // 소개
+  // 연락처 더 두기: [{ kind: "email" | "phone", label, value }] 각 5개까지. 로그인·알림 메일에는 쓰지 않는다 (같은 작업실 팀원에게만 보임)
+  contacts            Json?
+  // 프로필 사진: 128×128 WebP 몇 KB (작업실 아이콘과 같은 처리, workspaces/workspace-icon.ts). NULL = 이름 첫 글자로 보인다
+  avatar              Bytes?     @db.Blob
+  // 프로필 카드 위 띠(배경): 색('#rrggbb', 팀 역할과 같은 팔레트) 또는 사진(960×320 WebP, 수십 KB). 사진이 있으면 사진이 먼저 보인다
+  bannerColor         String?    @map("banner_color") @db.Char(7)
+  banner              Bytes?     @db.MediumBlob
+  emailVerifiedAt     DateTime?  @map("email_verified_at") @db.DateTime(3)
+  status              UserStatus @default(ACTIVE)
+  // 관리자가 정지할 때 적은 사유 (정지와 같은 트랜잭션에서 쓴다. 감사 기록이 유일한 사본이 되지 않게). 정지를 풀면 지운다
+  suspendedReason     String?    @map("suspended_reason") @db.VarChar(1000)
+  lastLoginAt         DateTime?  @map("last_login_at") @db.DateTime(3)
+  // Access Token(JWT)에 같이 담는 번호. 비밀번호 재설정·변경, 계정 회수 시 1 올려서 이미 발급된 토큰을 즉시 무효화한다
+  tokenVersion        Int        @default(0) @map("token_version")
+  // 이메일 변경 요청의 세대 번호. 새 변경 요청과, 진행 중인 변경을 취소하는 모든 정리(기기 로그아웃, 비밀번호 변경·설정·재설정,
+  // 이메일 변경 확인, 탈퇴)에서 1 올린다. 확인 메일 작업에는 요청할 때의 값을 담고, 워커는 값이 그대로일 때만 링크를 만든다
+  // (auth.service.ts requestEmailChange·deliverChangeEmail). tokenVersion과 따로 두는 이유: tokenVersion을 올리면
+  // 모든 기기의 Access Token이 무효가 되는데, 기기 하나 로그아웃으로 다른 기기까지 끊으면 안 되기 때문이다.
+  emailChangeSeq      Int        @default(0) @map("email_change_seq")
+  // 개인화 설정 (화면 모양·시간 표시·이메일 알림 켜고 끄기). 모양과 기본값은 domains/users/preferences.ts.
+  // NULL = 모두 기본값. 한 기기에서 바꾸면 웹·데스크톱 앱·폰 어디서 들어와도 같은 설정이 된다
+  preferences         Json?
+  // 약관·개인정보 수집·이용 동의 (domains/auth/terms.ts). 가입 경로(이메일 가입, 구글 가입 동의 단계)는 둘 다 받아야만 계정을 만들고,
+  // 언제 어느 판의 약관에 동의했는지 남긴다 (약관을 바꾸면 누가 옛 판에 동의했는지 알아야 다시 동의를 받을 수 있다).
+  // [기본값을 둔 이유] 앱의 가입 경로는 항상 terms.ts의 consentData()로 직접 채운다. 기본값은 앱을 거치지 않고 사용자를 넣는 곳
+  //   (e2e 준비 데이터의 prisma.user.create 수십 곳)이 NOT NULL에 걸리지 않게 하려는 것이다. uid의 DB 기본값과 같은 이유다.
+  //   termsVersion 기본값은 terms.ts의 TERMS_VERSION과 같아야 한다 (약관 판을 올리면 둘 다 바꾼다).
+  termsAgreedAt       DateTime   @default(now()) @map("terms_agreed_at") @db.DateTime(3)
+  privacyAgreedAt     DateTime   @default(now()) @map("privacy_agreed_at") @db.DateTime(3)
+  termsVersion        String     @default("2026-11-11") @map("terms_version") @db.VarChar(20)
+  createdAt           DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt           DateTime?  @map("deleted_at") @db.DateTime(3)
+  // [요금제는 계정 단위]  판(라이선스)·구독·코드 혜택·AI 사용량 한도는 사람(계정)에 붙고, 그 사람이 대표(OWNER)인 작업실 전부에 적용된다.
+  //   작업실의 팀원·광고주는 따로 결제하지 않는다. 작업실의 판 = 지금 대표의 판 (domains/plans/billing-account.ts)
+  // 운영자가 이 계정에 정한 AI 장당 단가 (계약 조건, 관리자 화면·src/cli/admin.ts usage:price로만 바꾼다).
+  //   NULL = 판 기본값 ?? 서버 기본값 (domains/plans/plan.rules.ts). 월 한도는 없다: 생성은 크레딧·청구로만 조절한다
+  aiImageUnitPriceKrw Decimal?   @map("ai_image_unit_price_krw") @db.Decimal(10, 2)
+  // 크레딧 잔액(원). AI 시안의 청구 금액을 이 잔액에서 먼저 뺀다 (usage.service.ts settle [크레딧]). 바뀔 때마다 credit_ledger에 한 줄.
+  //   잔액을 행에 두는 이유: 예약이 이미 이 행을 잠그므로(lockWorkspaceForReserve) 같은 잠금 안에서 바로 읽고, 원장을 매번 더하지 않는다
+  creditKrw           Decimal    @default(0) @map("credit_krw") @db.Decimal(12, 2)
+  // FREE 주간 무료 크레딧 (domains/credits/weekly-credit.rules.ts): 이번 주(수요일 12시 KST 시작)에 쓴 금액과 그 주의 시작 시각.
+  //   적어 둔 주가 지금 주가 아니면 쓴 금액을 0으로 본다 (매주 행을 고치는 일정 작업 없이 처음으로 돌아간다)
+  weeklyCreditStart   DateTime?  @map("weekly_credit_start") @db.DateTime(3)
+  weeklyCreditUsed    Decimal    @default(0) @map("weekly_credit_used") @db.Decimal(12, 2)
+  // 이 계정만의 한 주 무료 크레딧(원). NULL = 지금 판의 값(plan_entitlements.weekly_credit_krw) → (FREE만) 서버 기본값 (usage.service.ts weeklyLimit)
+  weeklyCreditKrw     Int?       @map("weekly_credit_krw") @db.UnsignedInt
+  // ---------- 접속 상태 (슬랙처럼, domains/messages/presence.*) ----------
+  // 지금 접속 중인지(활동·자리 비움·오프라인)는 Redis에만 둔다 (자주 바뀌고 잃어도 되는 값). 여기는 사람이 직접 정한 값만 둔다
+  statusEmoji         String?    @map("status_emoji") @db.VarChar(16) // 상태 이모지 (예: 🎬)
+  statusText          String?    @map("status_text") @db.VarChar(255) // 상태 글 (60자, 코드포인트로 센다)
+  statusClearAt       DateTime?  @map("status_clear_at") @db.DateTime(3) // 이 시각이 지나면 상태를 지운 것으로 본다 (NULL = 지우지 않음)
+  awayManual          Boolean    @default(false) @map("away_manual") // '자리 비움으로 설정' (접속해 있어도 자리 비움으로 보인다)
+  dndUntil            DateTime?  @map("dnd_until") @db.DateTime(3) // 알림 일시 중지 끝나는 시각 (지나면 꺼진 것)
+  presenceHidden      Boolean    @default(false) @map("presence_hidden") // 내 접속 상태 숨기기 (남에게는 늘 오프라인)
+
+  authProviders        AuthProvider[]
+  refreshTokens        RefreshToken[]
+  emailTokens          EmailToken[]
+  workspaceMembers     WorkspaceMember[]
+  projectMembers       ProjectMember[]
+  createdWorkspaces    Workspace[]           @relation("WorkspaceCreator")
+  createdProjects      Project[]             @relation("ProjectCreator")
+  sentInvitations      Invitation[]          @relation("Inviter")
+  uidInvitations       Invitation[]          @relation("Invitee")
+  briefs               Brief[]
+  confirmedBriefs      Brief[]               @relation("BriefConfirmer")
+  uploadedFiles        File[]                @relation("FileUploader")
+  deletedFiles         File[]                @relation("FileDeleter")
+  deletedWorkspaces    Workspace[]           @relation("WorkspaceDeleter")
+  activityLogs         ActivityLog[]
+  activityHides        ActivityHide[]
+  activityFeedClears   ActivityFeedClear[]
+  drafts               Draft[]
+  draftVersions        DraftVersion[]
+  generationJobs       GenerationJob[]
+  draftComments        DraftComment[]
+  approvals            Approval[]
+  licenses             AccountLicense[]
+  subscription         Subscription?
+  invoices             Invoice[]
+  billingNotices       BillingNotice[]
+  benefitGrants        BenefitGrant[]
+  creditEntries        CreditEntry[]
+  usageEntries         UsageEntry[]          @relation("UsageAccount")
+  createdDeliveries    Delivery[]            @relation("DeliveryCreator")
+  decidedDeliveries    Delivery[]            @relation("DeliveryDecider")
+  sentDeliveries       Delivery[]            @relation("DeliverySender")
+  shareLinks           ShareLink[]
+  siteNoticeDismissals SiteNoticeDismissal[] // 사이트 공지 '다시 보지 않기'
+
+  deliveryComments    DeliveryComment[]
+  inviteLinksCreated  WorkspaceInviteLink[] @relation("InviteLinkCreator")
+  workspaceBans       WorkspaceBan[]        @relation("BannedUser")
+  workspaceBansIssued WorkspaceBan[]        @relation("BanIssuer")
+
+  @@index([createdAt]) // 관리자 개요: 기간별 가입 수 (#21)
+  @@map("users")
+}
+
+model AuthProvider {
+  id             BigInt           @id @default(autoincrement()) @db.UnsignedBigInt
+  userId         BigInt           @map("user_id") @db.UnsignedBigInt
+  provider       AuthProviderType
+  providerUserId String           @map("provider_user_id") @db.VarChar(255)
+  email          String?          @db.VarChar(255)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@map("auth_providers")
+}
+
+model RefreshToken {
+  id        BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  userId    BigInt    @map("user_id") @db.UnsignedBigInt
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  familyId  String    @map("family_id") @db.Char(26)
+  expiresAt DateTime  @map("expires_at") @db.DateTime(3)
+  revokedAt DateTime? @map("revoked_at") @db.DateTime(3)
+  userAgent String?   @map("user_agent") @db.VarChar(500)
+  ip        String?   @db.VarChar(45)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // 요청마다 하는 세션 확인(jwt-auth.guard.ts: 그 세션에 폐기·만료되지 않은 토큰이 있는지)과 기기 목록·로그아웃 조회가
+  // 폐기된 옛 행을 하나씩 읽지 않고 인덱스만으로 살아 있는 행을 찾도록 폐기·만료 시각까지 함께 둔다.
+  // (user_id·family_id만으로 찾는 조회도 맨 앞 컬럼이 같아 이 인덱스를 쓴다)
+  @@index([userId, revokedAt, expiresAt])
+  @@index([familyId, revokedAt, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model EmailToken {
+  id        BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  userId    BigInt            @map("user_id") @db.UnsignedBigInt
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique @map("token_hash") @db.Char(64)
+  // CHANGE_EMAIL 토큰만 쓴다: 확인되면 users.email을 이 값으로 바꾼다 (소문자로 정리된 값). 다른 목적은 null
+  newEmail  String?           @map("new_email") @db.VarChar(255)
+  expiresAt DateTime          @map("expires_at") @db.DateTime(3)
+  usedAt    DateTime?         @map("used_at") @db.DateTime(3)
+  createdAt DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt, userId]) // 주기 정리: 만료된 토큰 (pruneEmailTokens가 전체를 훑지 않게, #19)
+  @@map("email_tokens")
+}
+
+// ---------- Workspaces ----------
+
+model Workspace {
+  id           BigInt       @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId     String       @unique @map("public_id") @db.Char(26)
+  name         String       @db.VarChar(100)
+  businessType BusinessType @map("business_type")
+  createdById  BigInt       @map("created_by") @db.UnsignedBigInt
+  // 작업실 아이콘: 128×128 WebP 몇 KB (domains/workspaces/workspace-icon.ts). NULL = 이름 첫 글자로 보인다
+  icon         Bytes?       @db.Blob
+  createdAt    DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+  // 휴지통 (domains/trash/trash.ts): 지운 뒤 TRASH_RETENTION_DAYS(30일) 안에는 OWNER가 되살릴 수 있다 (POST /workspaces/:wid/restore)
+  deletedAt    DateTime?    @map("deleted_at") @db.DateTime(3)
+  // 지운 OWNER. 휴지통 목록에 "누가 지웠는지"를 보여 주려고 남긴다 (되살리면 deletedAt과 함께 NULL)
+  deletedById  BigInt?      @map("deleted_by") @db.UnsignedBigInt
+
+  createdBy          User                  @relation("WorkspaceCreator", fields: [createdById], references: [id])
+  deletedBy          User?                 @relation("WorkspaceDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
+  members            WorkspaceMember[]
+  invitations        Invitation[]
+  projects           Project[]
+  activityLogs       ActivityLog[]
+  activityFeedClears ActivityFeedClear[]
+  usageEntries       UsageEntry[]
+  teamRoles          TeamRole[]
+  inviteLinks        WorkspaceInviteLink[]
+  bans               WorkspaceBan[]
+
+  @@index([createdAt]) // 관리자 개요: 기간별 새 작업실 수 (#21)
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  workspaceId BigInt        @map("workspace_id") @db.UnsignedBigInt
+  userId      BigInt        @map("user_id") @db.UnsignedBigInt
+  role        WorkspaceRole
+  // 작업실 별명: 이 작업실 안(팀원 목록·기록)에서는 계정 별명·이름 대신 이것이 보인다 (디스코드의 서버 별명)
+  nickname    String?       @db.VarChar(30)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamRoles TeamRoleMember[]
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+// 작업실 초대 링크 (디스코드의 서버 초대 링크). 이메일·UID 초대와 달리 받는 사람이 정해져 있지 않고, 코드를 아는 로그인 사용자 누구나
+// 들어올 수 있다. 들어오면 늘 MEMBER (domains/workspaces/invite-link.service.ts)
+model WorkspaceInviteLink {
+  id          BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String    @unique @map("public_id") @db.Char(26)
+  workspaceId BigInt    @map("workspace_id") @db.UnsignedBigInt
+  code        String    @unique @db.VarChar(16)
+  createdById BigInt    @map("created_by") @db.UnsignedBigInt
+  expiresAt   DateTime? @map("expires_at") @db.DateTime(3) // NULL = 기한 없음
+  maxUses     Int?      @map("max_uses") @db.UnsignedInt // NULL = 횟수 제한 없음
+  uses        Int       @default(0) @db.UnsignedInt
+  revokedAt   DateTime? @map("revoked_at") @db.DateTime(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User      @relation("InviteLinkCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@map("workspace_invite_links")
+}
+
+// 작업실 차단 (디스코드의 서버 밴). 차단된 사람은 초대·초대 링크로 다시 들어올 수 없다
+model WorkspaceBan {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  workspaceId BigInt   @map("workspace_id") @db.UnsignedBigInt
+  userId      BigInt   @map("user_id") @db.UnsignedBigInt
+  reason      String?  @db.VarChar(200)
+  bannedById  BigInt   @map("banned_by") @db.UnsignedBigInt
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation("BannedUser", fields: [userId], references: [id], onDelete: Cascade)
+  bannedBy  User      @relation("BanIssuer", fields: [bannedById], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_bans")
+}
+
+// 팀 역할: 작업실이 이름·색을 정해 팀원에게 붙이는 꾸밈용 표시 (디스코드의 역할처럼. 예: 촬영 감독, 편집)
+// 권한(WorkspaceMember.role)과는 관계없다. 화면에서 팀원을 구별하는 데만 쓴다 (domains/workspaces/team-role.service.ts)
+model TeamRole {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String   @unique @map("public_id") @db.Char(26)
+  workspaceId BigInt   @map("workspace_id") @db.UnsignedBigInt
+  name        String   @db.VarChar(20)
+  color       String   @db.Char(7) // '#rrggbb'. 정해진 팔레트 중 하나 (workspace.schema.ts TEAM_ROLE_COLORS)
+  position    Int // 보이는 순서 (작은 것이 앞)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members   TeamRoleMember[]
+
+  @@unique([workspaceId, name])
+  @@map("team_roles")
+}
+
+// 팀 역할을 받은 팀원. 역할을 지우거나 팀원이 나가면(멤버 행 삭제) 함께 지워진다
+model TeamRoleMember {
+  teamRoleId        BigInt @map("team_role_id") @db.UnsignedBigInt
+  workspaceMemberId BigInt @map("workspace_member_id") @db.UnsignedBigInt
+
+  teamRole        TeamRole        @relation(fields: [teamRoleId], references: [id], onDelete: Cascade)
+  workspaceMember WorkspaceMember @relation(fields: [workspaceMemberId], references: [id], onDelete: Cascade)
+
+  @@id([teamRoleId, workspaceMemberId])
+  @@index([workspaceMemberId])
+  @@map("team_role_members")
+}
+
+model Invitation {
+  id          BigInt           @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String           @unique @map("public_id") @db.Char(26)
+  workspaceId BigInt           @map("workspace_id") @db.UnsignedBigInt
+  projectId   BigInt?          @map("project_id") @db.UnsignedBigInt
+  email       String           @db.VarChar(255)
+  type        InvitationType
+  role        InvitationRole
+  tokenHash   String           @unique @map("token_hash") @db.Char(64)
+  invitedById BigInt           @map("invited_by") @db.UnsignedBigInt
+  status      InvitationStatus @default(PENDING)
+  expiresAt   DateTime         @map("expires_at") @db.DateTime(3)
+  acceptedAt  DateTime?        @map("accepted_at") @db.DateTime(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
+
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project       Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invitedBy     User      @relation("Inviter", fields: [invitedById], references: [id])
+  // UID로 보낸 초대의 받는 사람. 이메일 초대는 NULL.
+  // email에는 그 사람의 계정 이메일을 그대로 넣어 수락·재발송 간격·중복 규칙은 이메일 초대와 똑같이 돈다.
+  // 이 값이 있으면 초대한 쪽 응답에는 이메일 대신 이 사람의 UID·이름만 보인다 (invitation.model.ts toInvitationView)
+  inviteeUserId BigInt?   @map("invitee_user_id") @db.UnsignedBigInt
+  invitee       User?     @relation("Invitee", fields: [inviteeUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+  @@index([email, status])
+  @@index([workspaceId, createdAt]) // 작업실 일일 초대 한도 (#21)
+  @@index([invitedById, createdAt]) // 보낸 사람 일일 초대 한도 (#21)
+  @@map("invitations")
+}
+
+// ---------- Projects ----------
+
+model Project {
+  id          BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String        @unique @map("public_id") @db.Char(26)
+  workspaceId BigInt        @map("workspace_id") @db.UnsignedBigInt
+  title       String        @db.VarChar(200)
+  clientName  String        @map("client_name") @db.VarChar(100)
+  status      ProjectStatus @default(DRAFT)
+  dueDate     DateTime?     @map("due_date") @db.Date
+  createdById BigInt        @map("created_by") @db.UnsignedBigInt
+  createdAt   DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  archivedAt  DateTime?     @map("archived_at") @db.DateTime(3)
+  deletedAt   DateTime?     @map("deleted_at") @db.DateTime(3)
+
+  workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User            @relation("ProjectCreator", fields: [createdById], references: [id])
+  members      ProjectMember[]
+  invitations  Invitation[]
+  briefs       Brief[]
+  files        File[]
+  activityLogs ActivityLog[]
+  drafts       Draft[]
+  usageEntries UsageEntry[]
+  deliveries   Delivery[]
+  shareLinks   ShareLink[]
+  quote        ProjectQuote?
+
+  @@index([workspaceId, status])
+  // 프로젝트 목록 기본 화면 (project.service.ts list): 작업실 + 삭제·보관 안 됨 + 최신순.
+  // 같은 값(NULL)인 deleted_at·archived_at까지 앞에 두면 created_at 순서 그대로 읽다가 한 쪽(20건)만 채우고 멈추고,
+  // 총 개수(count)도 이 인덱스만 읽고 센다 (행을 읽지 않음). 작업실 하나에 프로젝트 3000건일 때 목록 2.5ms → 0.1ms
+  @@index([workspaceId, deletedAt, archivedAt, createdAt])
+  @@index([createdAt]) // 관리자 개요: 기간별 새 프로젝트 수 (작업실로 시작하는 인덱스로는 못 찾는다, #21)
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId BigInt            @map("project_id") @db.UnsignedBigInt
+  userId    BigInt            @map("user_id") @db.UnsignedBigInt
+  role      ProjectMemberRole
+  createdAt DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Brief {
+  id              BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId       BigInt    @map("project_id") @db.UnsignedBigInt
+  version         Int
+  productName     String    @map("product_name") @db.VarChar(200)
+  productFeatures String    @map("product_features") @db.Text
+  purpose         String    @db.Text
+  mood            Json
+  color           Json
+  lighting        Json
+  composition     Json
+  deliverables    Json
+  memo            String?   @db.Text
+  createdById     BigInt    @map("created_by") @db.UnsignedBigInt
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  // 광고주가 이 버전 내용에 동의했다는 기록 (POST /projects/:pid/brief/versions/:v/confirm)
+  // 버전마다 따로 두므로 새 버전이 저장되면 그 버전은 확인 전(NULL) 상태로 시작한다. 처음 확인한 광고주·시각만 남긴다
+  confirmedById   BigInt?   @map("confirmed_by") @db.UnsignedBigInt
+  confirmedAt     DateTime? @map("confirmed_at") @db.DateTime(3)
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User    @relation(fields: [createdById], references: [id])
+  confirmedBy User?   @relation("BriefConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, version])
+  @@map("briefs")
+}
+
+model File {
+  id             BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId       String    @unique @map("public_id") @db.Char(26)
+  projectId      BigInt    @map("project_id") @db.UnsignedBigInt
+  uploadedById   BigInt    @map("uploaded_by") @db.UnsignedBigInt
+  kind           FileKind
+  originalName   String    @map("original_name") @db.VarChar(255)
+  mimeType       String    @map("mime_type") @db.VarChar(100)
+  sizeBytes      BigInt    @map("size_bytes") @db.UnsignedBigInt
+  storageKey     String    @map("storage_key") @db.VarChar(500)
+  width          Int?
+  height         Int?
+  checksumSha256 String    @map("checksum_sha256") @db.Char(64)
+  /// 파일 내용의 CRC-32 (납품 파일만, 업로드할 때 같이 계산). 회차 ZIP 이어받기가 앞 파일을 다시 읽지 않고 건너뛰는 데 쓴다 (zip.ts). NULL = 아직 채우지 않은 예전 파일(crc-backfill.ts) — 그 회차는 예전처럼 처음부터 만든다
+  crc32          Int?      @db.UnsignedInt
+  // DRAFT_IMAGE일 때만: 어느 시안 버전의 몇 번째 이미지인지
+  draftVersionId BigInt?   @map("draft_version_id") @db.UnsignedBigInt
+  sortOrder      Int?      @map("sort_order")
+  // DELIVERABLE일 때만: 어느 납품 회차의 파일인지
+  deliveryId     BigInt?   @map("delivery_id") @db.UnsignedBigInt
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  // 소프트 삭제. 일반 자료(PRODUCT_PHOTO·REFERENCE·ETC)는 휴지통에서 30일 안에 되살릴 수 있고, 지나면 주기 정리(trash.sweeper.ts)가
+  // 저장소의 파일과 이 행을 함께 지운다. 납품·시안 이미지는 각자의 규칙(회차 폐기·파일 빼기)으로 표시만 하고 휴지통에 나오지 않는다
+  deletedAt      DateTime? @map("deleted_at") @db.DateTime(3)
+  // 지운 사람 (휴지통 목록의 "누가 지웠는지"). 되살리면 NULL
+  deletedById    BigInt?   @map("deleted_by") @db.UnsignedBigInt
+
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedBy       User              @relation("FileUploader", fields: [uploadedById], references: [id])
+  deletedBy        User?             @relation("FileDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
+  draftVersion     DraftVersion?     @relation(fields: [draftVersionId], references: [id], onDelete: Cascade)
+  delivery         Delivery?         @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  deliveryComments DeliveryComment[]
+
+  @@index([projectId, kind])
+  @@index([draftVersionId])
+  @@index([deliveryId])
+  @@index([deletedAt]) // 주기 정리: 30일이 지난 휴지통 자료
+  @@index([kind, deletedAt]) // 휴지통 정리: 업로드 종류만 골라 deletedAt 순으로 (행마다 kind를 다시 읽지 않게, #21)
+  @@map("files")
+}
+
+model ActivityLog {
+  id          BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  workspaceId BigInt    @map("workspace_id") @db.UnsignedBigInt
+  projectId   BigInt?   @map("project_id") @db.UnsignedBigInt
+  actorId     BigInt    @map("actor_id") @db.UnsignedBigInt
+  action      String    @db.VarChar(50)
+  targetType  String    @map("target_type") @db.VarChar(50)
+  targetId    BigInt?   @map("target_id") @db.UnsignedBigInt
+  payload     Json?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  /// 알림을 나눠 준 시각 (#16). NULL = 아직. 기록은 변경과 같은 트랜잭션에서 쓰고, 알림은 커밋 뒤 따로 나눈다
+  /// (activity-log.service.ts fanout). 서버가 그 사이 죽어도 NULL로 남아 ActivityFanoutSweeper가 다시 나눈다
+  notifiedAt  DateTime? @map("notified_at") @db.DateTime(3)
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actor     User           @relation(fields: [actorId], references: [id])
+  hides     ActivityHide[]
+
+  @@index([workspaceId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([targetType, targetId]) // 대상별 기록 찾기 (초대 정리·탈퇴 처리가 작업실 기록 전체를 훑지 않게, #21)
+  @@index([notifiedAt]) // 아직 알림을 못 나눈 기록 찾기 (ActivityFanoutSweeper, #16)
+  @@map("activity_logs")
+}
+
+/// 작업실 홈 '최근 소식'에서 내가 지운 기록 하나 (나에게만 숨김).
+/// 활동 기록은 팀이 같이 보는 기록이라 지우지 않고, 사람별로 숨긴 것만 따로 둔다. 기기를 바꿔도 같이 숨겨지게 서버에 둔다
+model ActivityHide {
+  userId     BigInt   @map("user_id") @db.UnsignedBigInt
+  activityId BigInt   @map("activity_id") @db.UnsignedBigInt
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity ActivityLog @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@id([userId, activityId])
+  @@index([activityId])
+  @@map("activity_hides")
+}
+
+/// 작업실 홈 '최근 소식'에서 '모두 지우기'를 누른 때 (사람·작업실마다 하나). 이 시각까지의 기록은 그 사람에게 숨긴다
+model ActivityFeedClear {
+  userId      BigInt   @map("user_id") @db.UnsignedBigInt
+  workspaceId BigInt   @map("workspace_id") @db.UnsignedBigInt
+  clearedAt   DateTime @map("cleared_at") @db.DateTime(3)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, workspaceId])
+  @@index([workspaceId])
+  @@map("activity_feed_clears")
+}
+
+// ---------- 2차: AI 시안 ----------
+
+/// 시안 묶음 = 하나의 촬영 방향. 수정할 때마다 버전이 쌓인다.
+model Draft {
+  id          BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String      @unique @map("public_id") @db.Char(26)
+  projectId   BigInt      @map("project_id") @db.UnsignedBigInt
+  title       String      @db.VarChar(100)
+  status      DraftStatus @default(OPEN)
+  createdById BigInt      @map("created_by") @db.UnsignedBigInt
+  createdAt   DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.DateTime(3)
+
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User           @relation(fields: [createdById], references: [id])
+  versions  DraftVersion[]
+
+  @@index([projectId, status])
+  @@map("drafts")
+}
+
+/// 시안 버전. 생성 요청 시점의 프롬프트와 참조 이미지를 그대로 저장해,
+/// 나중에 브리프가 바뀌어도 무엇으로 만들었는지 알 수 있다.
+model DraftVersion {
+  id                BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId          String             @unique @map("public_id") @db.Char(26)
+  draftId           BigInt             @map("draft_id") @db.UnsignedBigInt
+  version           Int
+  status            DraftVersionStatus @default(QUEUED)
+  reviewStatus      ReviewStatus       @default(INTERNAL) @map("review_status")
+  instructions      String?            @db.Text // 사용자가 적은 요청·수정 지시
+  prompt            String             @db.Text // AI에 보낸 최종 프롬프트 (브리프 + 지시)
+  briefVersion      Int?               @map("brief_version") // 어느 브리프 버전으로 만들었는지
+  referenceFileIds  Json               @map("reference_file_ids") // 참조로 넘긴 제품 사진 files.public_id 목록
+  imageCount        Int                @map("image_count")
+  sourceVersionId   BigInt?            @map("source_version_id") @db.UnsignedBigInt // 이 버전이 고친 원본
+  // 만들 때 고른 AI 모델 (ai_models)을 그대로 적어 둔다: 재시도는 원래 버전의 모델·단가를 그대로 쓴다.
+  // 운영자가 나중에 모델 목록을 바꿔도 이 버전은 바뀌지 않는다. image_model NULL = 모델 목록이 비어 서버 기본(AI_IMAGE_MODEL)으로 만든 버전
+  imageModel        String?            @map("image_model") @db.VarChar(100)
+  modelLabel        String?            @map("model_label") @db.VarChar(40)
+  modelUnitPriceKrw Decimal?           @map("model_unit_price_krw") @db.Decimal(10, 2) // NULL = 요금제 단가
+  requestedById     BigInt             @map("requested_by") @db.UnsignedBigInt
+  reviewRequestedAt DateTime?          @map("review_requested_at") @db.DateTime(3)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
+
+  draft         Draft           @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  sourceVersion DraftVersion?   @relation("VersionRevision", fields: [sourceVersionId], references: [id], onDelete: SetNull)
+  revisions     DraftVersion[]  @relation("VersionRevision")
+  requestedBy   User            @relation(fields: [requestedById], references: [id])
+  images        File[]
+  jobs          GenerationJob[]
+  comments      DraftComment[]
+  approval      Approval?
+  shareLinks    ShareLink[]
+
+  @@unique([draftId, version])
+  @@map("draft_versions")
+}
+
+/// AI 생성 작업 1건 (재시도해도 같은 행). 공급사·모델·원가를 남겨 3차 사용량 정산에 쓴다.
+model GenerationJob {
+  id             BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId       String              @unique @map("public_id") @db.Char(26)
+  draftVersionId BigInt              @map("draft_version_id") @db.UnsignedBigInt
+  provider       String              @db.VarChar(30) // mock | openai ...
+  model          String?             @db.VarChar(100)
+  status         GenerationJobStatus @default(QUEUED)
+  attempts       Int                 @default(0)
+  errorCode      String?             @map("error_code") @db.VarChar(50)
+  errorMessage   String?             @map("error_message") @db.VarChar(500)
+  costKrw        Decimal?            @map("cost_krw") @db.Decimal(12, 2) // 내부 원가 (공급사가 알려준 경우)
+  usage          Json? // 공급사가 돌려준 사용량 원문
+  requestedById  BigInt              @map("requested_by") @db.UnsignedBigInt
+  startedAt      DateTime?           @map("started_at") @db.DateTime(3)
+  finishedAt     DateTime?           @map("finished_at") @db.DateTime(3)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.DateTime(3)
+
+  draftVersion DraftVersion @relation(fields: [draftVersionId], references: [id], onDelete: Cascade)
+  requestedBy  User         @relation(fields: [requestedById], references: [id])
+  usageEntries UsageEntry[]
+
+  @@index([draftVersionId])
+  @@index([status, createdAt])
+  @@map("generation_jobs")
+}
+
+/// 시안 버전에 남기는 의견. imageIndex가 있으면 특정 이미지에 대한 의견이다. 광고주의 수정 요청 내용도 "[수정 요청] ..."으로 남는다.
+/// 공개 범위는 없다: 버전을 볼 수 있는 프로젝트 참여자(팀·광고주) 모두가 본다 (draft-review.service.ts [의견 공개])
+model DraftComment {
+  id             BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId       String    @unique @map("public_id") @db.Char(26)
+  draftVersionId BigInt    @map("draft_version_id") @db.UnsignedBigInt
+  authorId       BigInt    @map("author_id") @db.UnsignedBigInt
+  body           String    @db.Text
+  imageIndex     Int?      @map("image_index")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  deletedAt      DateTime? @map("deleted_at") @db.DateTime(3)
+
+  draftVersion DraftVersion @relation(fields: [draftVersionId], references: [id], onDelete: Cascade)
+  author       User         @relation(fields: [authorId], references: [id])
+
+  @@index([draftVersionId, createdAt])
+  @@map("draft_comments")
+}
+
+/// 광고주 승인 기록. 합의의 증거라서 만든 뒤에는 수정·삭제하지 않는다 (updatedAt 없음, API도 생성만 제공).
+model Approval {
+  id             BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId       String   @unique @map("public_id") @db.Char(26)
+  draftVersionId BigInt   @unique @map("draft_version_id") @db.UnsignedBigInt
+  approvedById   BigInt   @map("approved_by") @db.UnsignedBigInt
+  note           String?  @db.Text
+  // 광고주가 촬영 기준으로 고른 이미지 번호 (files.sort_order, 0부터). 고르지 않고 버전 전체를 승인했으면 null
+  imageIndex     Int?     @map("image_index")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  // Restrict: 승인 기록이 남아 있는 버전은 실수로 지워지지 않게 한다
+  draftVersion DraftVersion @relation(fields: [draftVersionId], references: [id], onDelete: Restrict)
+  approvedBy   User         @relation(fields: [approvedById], references: [id])
+
+  @@map("approvals")
+}
+
+// ---------- 3차: 사용량·정산·납품·공유 ----------
+
+/// AI 사용량 원장. 행을 추가만 하고 수정·삭제하지 않는다 (updatedAt 없음).
+/// 생성 작업 1건마다 RESERVE 1행 → 끝나면 CONFIRM·RELEASE 행이 붙는다. 남은 예약 = RESERVE - CONFIRM - RELEASE.
+model UsageEntry {
+  id              BigInt         @id @default(autoincrement()) @db.UnsignedBigInt
+  workspaceId     BigInt         @map("workspace_id") @db.UnsignedBigInt // 생성이 일어난 작업실 (프로젝트의 작업실)
+  // 청구 계정: 예약할 때 그 작업실의 대표(OWNER). 한도·청구는 이 계정의 합계로 센다. 나중에 대표가 바뀌어도 지난 행은 그대로다
+  userId          BigInt         @map("user_id") @db.UnsignedBigInt
+  projectId       BigInt         @map("project_id") @db.UnsignedBigInt
+  generationJobId BigInt         @map("generation_job_id") @db.UnsignedBigInt
+  type            UsageEntryType
+  quantity        Int // 이미지 장수 (항상 양수, 의미는 type이 정한다)
+  unitPriceKrw    Decimal        @map("unit_price_krw") @db.Decimal(10, 2) // 예약 시점의 장당 단가 (나중에 단가가 바뀌어도 유지)
+  // RESERVE·RELEASE: quantity × unitPriceKrw. CONFIRM: (quantity - freeQuantity) × unitPriceKrw = 청구 금액
+  amountKrw       Decimal        @map("amount_krw") @db.Decimal(12, 2)
+  // CONFIRM만: 확정 장수 중 무료 혜택(benefit_grants FREE_IMAGES)으로 덮은 장수. 청구하지 않는다
+  //   (usage.service.ts settle [무료 장수]). RESERVE·RELEASE는 늘 0
+  freeQuantity    Int            @default(0) @map("free_quantity") @db.UnsignedInt
+  costKrw         Decimal?       @map("cost_krw") @db.Decimal(12, 2) // CONFIRM만: 공급사 원가 (내부용, 고객에게 보이지 않음)
+  // CONFIRM만: 청구 금액(amount_krw) 중 크레딧으로 낸 금액. 실제로 받을 돈 = amount_krw - credit_krw
+  creditKrw       Decimal        @default(0) @map("credit_krw") @db.Decimal(12, 2)
+  // CONFIRM만: '자료 프롬프트 변환 AI'(글 모델, AI_TEXT_MODEL) 금액. 공급사가 알려 준 원가를 그대로 청구한다 (amount_krw에 포함).
+  //   생성 전에는 금액을 몰라 예약(RESERVE)에는 없다. 그래서 크레딧이 몇십 원 모자랄 수 있는데, 운영 결정으로 받아들인다 (2026-11-21)
+  promptAmountKrw Decimal        @default(0) @map("prompt_amount_krw") @db.Decimal(12, 2)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User          @relation("UsageAccount", fields: [userId], references: [id], onDelete: Cascade)
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  generationJob GenerationJob @relation(fields: [generationJobId], references: [id], onDelete: Cascade)
+
+  // 같은 작업에 같은 종류가 두 번 기록되지 않게 한다 (워커가 같은 작업을 두 번 처리해도 한 번만 청구)
+  @@unique([generationJobId, type])
+  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt]) // 계정 사용량 내역·CSV (한 달 범위)
+  // 월별 사용량의 프로젝트별 합계(usage.service.ts summary의 groupBy)를 행을 읽지 않고 이 인덱스만으로 계산한다 (covering).
+  // 원장은 추가만 하는 표라 인덱스가 하나 늘어도 수정 비용은 없다. 이름을 직접 정한다: 기본 이름은 MySQL 식별자 길이(64자)를 넘는다
+  @@index([userId, type, createdAt, projectId, quantity, freeQuantity, amountKrw], map: "usage_ledger_user_type_created_sum_idx")
+  @@index([type, createdAt]) // 관리자 개요: 기간별 확정 장수·금액 (#21)
+  @@map("usage_ledger")
+}
+
+/// 납품 회차. 수정 요청을 받으면 다음 회차(round + 1)로 다시 납품한다.
+model Delivery {
+  id            BigInt         @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId      String         @unique @map("public_id") @db.Char(26)
+  projectId     BigInt         @map("project_id") @db.UnsignedBigInt
+  round         Int // 프로젝트 안에서 1, 2, 3 ...
+  title         String         @db.VarChar(100)
+  note          String?        @db.Text // 광고주에게 보이는 설명 (회차 응답·공유 페이지)
+  // 제작자 팀 전용 메모. 광고주 응답·공유 페이지·광고주 메일 어디에도 넣지 않는다 (delivery.model.ts toDeliveryView)
+  internalNote  String?        @map("internal_note") @db.Text
+  status        DeliveryStatus @default(PREPARING)
+  createdById   BigInt         @map("created_by") @db.UnsignedBigInt
+  sentAt        DateTime?      @map("sent_at") @db.DateTime(3)
+  // 납품(PREPARING → SENT)한 사람. 광고주의 결정 알림을 받을 제작자를 고를 때 쓴다 (delivery-reminder.service.ts teamRecipientIds)
+  sentById      BigInt?        @map("sent_by") @db.UnsignedBigInt
+  decidedById   BigInt?        @map("decided_by") @db.UnsignedBigInt // 수령 확인·수정 요청한 광고주
+  decidedAt     DateTime?      @map("decided_at") @db.DateTime(3)
+  decisionNote  String?        @map("decision_note") @db.Text
+  // 수령 확인 리마인더를 몇 번째 단계까지 보냈는지 (DELIVERY_REMINDER_DAYS의 앞에서부터, delivery-reminder.service.ts)
+  reminderCount Int            @default(0) @map("reminder_count") @db.UnsignedTinyInt
+  // 이 시각까지 광고주가 응답하지 않으면 자동으로 수령 확정한다. 납품할 때 정책(DELIVERY_AUTO_ACCEPT_DAYS)으로 정해 두고
+  // 광고주에게 알린다. NULL이면 자동 확정하지 않는다 (정책이 꺼져 있을 때 납품한 회차)
+  autoAcceptAt  DateTime?      @map("auto_accept_at") @db.DateTime(3)
+  autoAccepted  Boolean        @default(false) @map("auto_accepted") // 광고주 대신 시스템이 수령 확정함
+  discardedAt   DateTime?      @map("discarded_at") @db.DateTime(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
+
+  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy  User              @relation("DeliveryCreator", fields: [createdById], references: [id])
+  sentBy     User?             @relation("DeliverySender", fields: [sentById], references: [id])
+  decidedBy  User?             @relation("DeliveryDecider", fields: [decidedById], references: [id])
+  comments   DeliveryComment[]
+  files      File[]
+  shareLinks ShareLink[]
+
+  @@unique([projectId, round])
+  @@index([status, sentAt]) // 수령 확인 리마인더·자동 확정 점검 (SENT 회차를 납품 시각 순으로)
+  @@map("deliveries")
+}
+
+/// 납품 회차 의견 (시안 의견 draft_comments와 같은 규칙, domains/deliveries/delivery-comment.service.ts).
+///   공개 범위는 없다: 회차를 볼 수 있는 프로젝트 참여자(팀·광고주) 모두가 본다
+///   file_id: 이 회차의 특정 파일에 대한 의견이면 그 파일. 파일 행이 아주 지워지면 의견은 남기고 회차 전체 의견이 된다
+///   deleted_at: 쓴 사람이 지운 의견 (소프트 삭제, 시안 의견과 같음)
+model DeliveryComment {
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId   String    @unique @map("public_id") @db.Char(26)
+  deliveryId BigInt    @map("delivery_id") @db.UnsignedBigInt
+  authorId   BigInt    @map("author_id") @db.UnsignedBigInt
+  body       String    @db.Text
+  fileId     BigInt?   @map("file_id") @db.UnsignedBigInt
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  deletedAt  DateTime? @map("deleted_at") @db.DateTime(3)
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id])
+  file     File?    @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryId, createdAt])
+  @@index([authorId])
+  @@index([fileId])
+  @@map("delivery_comments")
+}
+
+/// 공유 링크 (로그인 없이 열람만). 납품 회차 또는 승인된 시안 버전 중 하나를 가리킨다.
+/// 링크의 토큰 원문은 만들 때 한 번만 돌려주고, DB에는 해시만 저장한다.
+model ShareLink {
+  id                 BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId           String    @unique @map("public_id") @db.Char(26)
+  projectId          BigInt    @map("project_id") @db.UnsignedBigInt
+  deliveryId         BigInt?   @map("delivery_id") @db.UnsignedBigInt
+  draftVersionId     BigInt?   @map("draft_version_id") @db.UnsignedBigInt
+  tokenHash          String    @unique @map("token_hash") @db.Char(64)
+  expiresAt          DateTime  @map("expires_at") @db.DateTime(3)
+  revokedAt          DateTime? @map("revoked_at") @db.DateTime(3)
+  // 자동으로 취소된 이유. NULL이면 사람이 직접 취소함 (share-link.model.ts ShareLinkRevokeReason)
+  revokedReason      String?   @map("revoked_reason") @db.VarChar(40)
+  // 열람 비밀번호의 argon2id 해시 (선택). NULL이면 토큰만으로 열린다
+  passwordHash       String?   @map("password_hash") @db.VarChar(255)
+  // 비밀번호를 틀린 횟수 (링크가 살아 있는 동안 누적, 맞힌 시도는 세지 않음). 10번마다 잠시 막는다 (share-link.service.ts unlock)
+  unlockFailures     Int       @default(0) @map("unlock_failures")
+  // 이 시각까지 비밀번호 확인을 받지 않는다 (NULL이면 막혀 있지 않음)
+  unlockBlockedUntil DateTime? @map("unlock_blocked_until") @db.DateTime(3)
+  viewCount          Int       @default(0) @map("view_count")
+  lastViewedAt       DateTime? @map("last_viewed_at") @db.DateTime(3)
+  createdById        BigInt    @map("created_by") @db.UnsignedBigInt
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  delivery     Delivery?     @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  draftVersion DraftVersion? @relation(fields: [draftVersionId], references: [id], onDelete: Cascade)
+  createdBy    User          @relation(fields: [createdById], references: [id])
+
+  @@index([projectId, createdAt])
+  @@map("share_links")
+}
+
+/// 알림 대기열 (outbox). 알림을 보낼지 정하는 상태 변경(납품·광고주의 결정·리마인더 단계·자동 확정·시안 검토 요청)과
+/// 같은 트랜잭션에서 받는 사람마다 한 행을 쓰고, 커밋된 뒤에 작업 큐로 넘긴다. 워커가 보내기를 끝내면(보냄·보낼 필요 없음·
+/// 마지막 시도까지 실패) 행을 지운다. 남아 있는 행 = 아직 끝나지 않은 알림이라, 큐에 넣지 못했거나 Redis에서 사라진 알림은
+/// 주기 점검이 다시 넣는다 (core/infra/queue/notice-outbox.service.ts)
+model NoticeOutbox {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId  String   @unique @map("public_id") @db.Char(26) // 큐 작업 ID에 쓴다 ("notice-<public_id>")
+  queue     String   @db.VarChar(40) // 넣을 큐 이름 (queues.ts DELIVERY_NOTICE_QUEUE 등)
+  jobName   String   @map("job_name") @db.VarChar(40) // BullMQ 작업 이름 (Redis·로그에서 구분하는 이름)
+  payload   Json // 큐 작업에 담을 값 (queues.ts의 작업 data 타입. 이메일 주소 같은 개인정보는 담지 않는다)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([createdAt]) // 주기 점검: 커밋된 지 조금 지났는데 남아 있는 행
+  @@map("notice_outbox")
+}
+
+// ---------- 중복 요청 방지 (Idempotency-Key) ----------
+
+enum IdempotencyKeyStatus {
+  IN_PROGRESS // 첫 요청이 아직 처리 중 (같은 키의 다른 요청은 잠시 기다리거나 409 IDEMPOTENCY_IN_PROGRESS)
+  COMPLETED // 성공(2xx)으로 끝남. 같은 키로 다시 오면 저장한 응답을 그대로 돌려준다
+}
+
+/// 비용이 드는 요청(시안 생성·새 버전·재시도, 견적 요청)의 중복 방지 기록. 클라이언트가 보낸 Idempotency-Key 헤더 하나가 한 행이다.
+/// 성공한 응답만 저장하고, 실패(4xx·5xx)하면 행을 지워 같은 키로 다시 시도할 수 있게 한다. 24시간이 지나면 정리한다
+/// (core/common/idempotency/idempotency.interceptor.ts)
+model IdempotencyKey {
+  id             BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  userId         BigInt               @map("user_id") @db.UnsignedBigInt // 요청한 사용자 (키는 사용자마다 따로 센다)
+  // 키 원문 대신 SHA-256 (64자 16진수). 대소문자를 구별해 비교하고(DB 기본 비교 규칙은 대소문자를 가리지 않는다) 길이가 일정하다
+  keyHash        String               @map("key_hash") @db.Char(64)
+  // 요청 지문: SHA-256(메서드 + 경로 + 본문). 같은 키를 다른 요청에 다시 쓰면 422로 알린다
+  requestHash    String               @map("request_hash") @db.Char(64)
+  status         IdempotencyKeyStatus @default(IN_PROGRESS)
+  responseStatus Int?                 @map("response_status") @db.UnsignedSmallInt // COMPLETED: 처음 보낸 상태 코드
+  responseBody   Json?                @map("response_body") // COMPLETED: 처음 보낸 응답 내용 ({ data }로 감싸기 전 값)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.DateTime(3)
+  expiresAt      DateTime             @map("expires_at") @db.DateTime(3) // 이 시각이 지나면 없는 키로 본다 (만든 지 24시간)
+
+  @@unique([userId, keyHash])
+  @@index([expiresAt]) // 주기 정리: 기한이 지난 행
+  @@map("idempotency_keys")
+}
+
+// ---------- 앱 안 알림 ----------
+
+/// 앱 안 알림 (벨 아이콘). 활동 기록(activity_logs)이 남을 때 그 일과 관계있는 사람마다 한 행을 같은 트랜잭션에서 쓴다
+/// (domains/notifications/notification.service.ts). 받는 사람이 볼 수 있는 범위·제외하는 잦은 동작은 notification-audience.ts.
+///
+/// [외래 키를 두지 않는 이유]  notice_outbox·idempotency_keys와 같다.
+///   알림 행은 프로젝트·납품·시안·초대 등 거의 모든 변경 트랜잭션 안에서 쓰인다. 받는 사람·작업실·프로젝트에 외래 키를 걸면
+///   INSERT 때마다 그 부모 행(users·workspaces·projects)에 공유 잠금이 걸리는데, 회원 탈퇴·작업실 삭제처럼
+///   "작업실 행 → 사용자 행" 순서로 잠그는 트랜잭션과 엇갈려 새 교착이 생길 수 있다 (기존 경로들의 잠금 순서 주석 참고).
+///   대신 정리는 코드가 한다: 회원 탈퇴(user.service.ts withdrawInTx)·작업실 나가기·내보내기(workspace.service.ts)에서 지우고,
+///   90일이 지난 알림은 주기 정리(notification.sweeper.ts)가 지운다. 사용자·작업실·프로젝트는 지우지 않고 표시만 하므로(deletedAt)
+///   가리키는 행이 사라지는 일은 없다.
+model Notification {
+  id          BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String    @unique @map("public_id") @db.Char(26)
+  userId      BigInt    @map("user_id") @db.UnsignedBigInt // 받는 사람
+  type        String    @db.VarChar(50) // 활동 기록의 action과 같은 문자열 (예: draft_version.approved). 프론트가 이 값으로 문구를 고른다
+  workspaceId BigInt?   @map("workspace_id") @db.UnsignedBigInt
+  projectId   BigInt?   @map("project_id") @db.UnsignedBigInt
+  actorId     BigInt?   @map("actor_id") @db.UnsignedBigInt // 한 사람. 시스템이 한 일이라도 활동 기록의 actor를 그대로 둔다
+  // 알림을 만든 활동 기록. 큐에 넣지 못한 초대처럼 활동 기록을 되돌려 지우는 곳이 같은 알림도 지울 때 쓴다 (invitation.service.ts discardUnqueued)
+  activityId  BigInt?   @map("activity_id") @db.UnsignedBigInt
+  // 받는 사람이 볼 수 있게 거른 활동 payload (광고주는 팀 내부 이유를 뺀 것, 주문 금액은 MANAGER 이상만)
+  payload     Json?
+  readAt      DateTime? @map("read_at") @db.DateTime(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([userId, createdAt]) // 내 알림 목록 (최신부터)
+  @@index([userId, readAt, createdAt]) // 안 읽은 알림 수·안 읽은 알림 최신순 목록 (정렬까지 인덱스로, #21)
+  @@index([activityId])
+  @@index([createdAt]) // 주기 정리: 90일이 지난 알림
+  @@map("notifications")
+}
+
+// ---------- 오류 수집 ----------
+
+/// 화면(web)과 서버(server)에서 난 오류. 같은 오류는 fingerprint(출처 + 메시지 + 첫 스택 줄의 SHA-256) 한 행으로 묶어 count만 올린다
+/// (domains/error-reports/error-report.service.ts). 관리자 화면 '오류'에서 본다 (GET /api/errors).
+/// 마지막으로 난 지 1년이 지난 행은 점검이 지운다 (error-report-sweeper.ts): 겪은 사람(userId)·브라우저 정보를 끝없이 두지 않게.
+/// 개인정보(이메일·토큰처럼 보이는 문자열)는 저장하기 전에 가린다 (error-scrub.ts).
+///
+/// [외래 키를 두지 않는 이유]  notifications와 같다. 서버 오류 기록은 어떤 요청에서든 날 수 있고, 사용자 행에 잠금이 걸리면 안 된다.
+///   userId는 누가 겪었는지 찾아보는 참고값이라 계정이 탈퇴해도 남는다 (행은 사라지지 않고 표시만 하므로 가리키는 대상도 남는다).
+model ErrorReport {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  fingerprint String   @unique @db.Char(64)
+  source      String   @db.VarChar(10) // 'web' | 'server'
+  message     String   @db.VarChar(1000)
+  stack       String?  @db.Text // 앞에서부터 4,000자까지
+  url         String?  @db.VarChar(500) // 쿼리·# 뒤는 뺀다 (서명·토큰이 들어 있을 수 있어서)
+  userId      BigInt?  @map("user_id") @db.UnsignedBigInt // 처음 겪은 사람 (로그인 중이었을 때만)
+  userAgent   String?  @map("user_agent") @db.VarChar(500)
+  release     String?  @db.VarChar(100) // 화면 판 (프론트가 보낸 값). 서버는 비워 둔다
+  context     Json? // 화면 오류의 상황 정보(오류 이름·브라우저·화면 크기·직전 화면 등). 같은 오류면 마지막에 난 때의 값 (error-report.service.ts [상황 정보])
+  count       Int      @default(1) @db.UnsignedInt
+  firstAt     DateTime @default(now()) @map("first_at") @db.DateTime(3)
+  lastAt      DateTime @default(now()) @map("last_at") @db.DateTime(3)
+
+  @@index([lastAt]) // 최근에 난 오류부터 보기
+  @@index([source, firstAt]) // 화면 오류의 새 행 수 상한 (error-report.service.ts [화면 오류 상한])
+  @@index([firstAt]) // 관리자 개요: 기간별 새 오류 수 (#21)
+  @@map("error_reports")
+}
+
+// ---------- 코드 등록 (프로모션 코드·제품 키) ----------
+
+enum RedeemCodeKind {
+  PROMO // 프로모션 코드: 'WELCOME2026'처럼 운영자가 정한 글자·숫자 4~32자. 여러 사람이 같이 쓰는 경우가 많다
+  KEY // 제품 키: 서버가 뽑은 25자 (5글자 × 5묶음). 보통 한 사람만 쓴다 (max_uses 기본 1)
+}
+
+/// 운영자가 만든 코드 하나 (로컬 관리자 화면 npm run admin:web, src/admin). 사용자는 POST /me/codes로 등록한다
+/// (domains/redeem-codes/redeem-code.service.ts).
+///
+/// [두 종류는 주는 것이 다르다]
+///   프로모션 코드(PROMO): 혜택 1~3개 (benefits). 판·기간은 없다 (edition·period_* NULL)
+///   제품 키(KEY)       : 라이선스 = 판(edition) + 기간(period_value·period_unit). 혜택은 없다 (benefits = [])
+///     등록하면 계정의 라이선스(account_licenses)가 생기거나 늘어난다 (domains/redeem-codes/license.rules.ts).
+///     판이 무엇을 열어 주는지는 아직 정하지 않았다 (license.rules.ts editionEntitlements).
+///
+/// [혜택은 목록]  benefits JSON 배열 [{ type, amount, months }] (domains/redeem-codes/benefit.rules.ts parseBenefits·benefitsError)
+///   FREE_IMAGES    amount = 무료 AI 시안 장수 (months null)
+///   PRICE_DISCOUNT amount = 단가 할인율(%) 1~100, months = 이번 달부터 몇 달
+///   프로모션 코드 하나에 1~3개, 같은 종류는 한 번만. 제품 키는 늘 빈 목록이다.
+///   별도 표가 아니라 JSON 한 칸인 이유: 코드는 만든 뒤 혜택을 고치지 않고(사용 중지만), 늘 코드와 함께 통째로 읽는다.
+///   표로 나누면 목록마다 JOIN이 붙는데, 얻는 것(혜택으로 코드 찾기)은 쓰는 곳이 없다.
+///   DB가 형식을 지켜 주지 않으므로 쓸 때는 benefitsError로, 읽을 때는 parseBenefits로 모양을 확인한다.
+///   등록하면 혜택마다 benefit_grants 한 행으로 복사한다 (사용량 계산은 그 표만 읽는다).
+///   note(글)는 그대로 둔다: 운영자가 덧붙이는 안내로 사용자에게 보인다.
+model RedeemCode {
+  id          BigInt         @id @default(autoincrement()) @db.UnsignedBigInt
+  // 대문자, '-' 없이 저장한다 (제품 키 XXXXX-XXXXX-...의 '-'는 보여 줄 때만 넣는다). 비교 규칙이 대소문자를 가리지 않아도
+  // 앱이 항상 대문자로 맞춰 넣고 찾으므로 결과는 같다
+  code        String         @unique @db.VarChar(32)
+  kind        RedeemCodeKind
+  note        String         @db.VarChar(500) // 운영자가 적은 혜택 설명. 등록에 성공한 사용자에게 그대로 보인다
+  maxUses     Int?           @map("max_uses") @db.UnsignedInt // NULL = 횟수 제한 없음
+  // 등록된 횟수. 등록할 때 "used_count < max_uses"를 조건으로 1 올린다 (동시에 들어와도 max_uses를 넘지 않게)
+  usedCount   Int            @default(0) @map("used_count") @db.UnsignedInt
+  expiresAt   DateTime?      @map("expires_at") @db.DateTime(3) // 이 시각부터 등록할 수 없다. NULL = 기한 없음
+  disabledAt  DateTime?      @map("disabled_at") @db.DateTime(3) // 운영자가 사용 중지한 시각 (다시 켜면 NULL)
+  // 제품 키의 판 (PRO·MAX·기업용). 프로모션 코드는 NULL. 등록하면 계정 라이선스의 판이 된다
+  edition     CodeEdition?
+  // 제품 키의 라이선스 기간: period_value × period_unit (예: 12 MONTH, 14 DAY). 프로모션 코드는 둘 다 NULL
+  periodValue Int?           @map("period_value") @db.UnsignedInt
+  periodUnit  PeriodUnit?    @map("period_unit")
+  benefits    Json // 프로모션: [{ type, amount, months }] 1~3개 (위 [혜택은 목록]). 제품 키: []
+  createdAt   DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+
+  redemptions CodeRedemption[]
+  grants      BenefitGrant[]
+  licenses    AccountLicense[]
+
+  @@index([kind, createdAt]) // 관리자 화면: 종류별 최근 코드
+  @@map("redeem_codes")
+}
+
+/// 누가 어느 코드를 등록했는지. 한 계정은 같은 코드를 한 번만 등록한다 (UNIQUE(code_id, user_id)).
+/// [user_id에 외래 키를 두지 않는 이유]  notifications와 같다. 사용자 행은 지우지 않고 표시만 하므로(deleted_at) 가리키는 행이
+///   사라지지 않고, 외래 키를 걸면 등록 INSERT마다 users 행에 공유 잠금이 걸려 탈퇴 트랜잭션과 잠금이 엇갈릴 수 있다.
+///   탈퇴해도 등록 기록은 남긴다 (코드의 사용 횟수와 맞아야 하고, 같은 키를 두 번 쓴 것인지 운영자가 확인할 수 있게).
+///
+/// [작업실마다도 한 번]  혜택은 작업실에 붙으므로 UNIQUE(code_id, workspace_id)도 둔다: 같은 작업실의 대표·관리자 여러 명이
+///   같은 코드를 한 번씩 등록해 혜택을 겹쳐 받지 못하게 한다. workspace_id가 NULL인 행은 혜택이 생기기 전(benefits 이전)의
+///   등록 기록뿐이다 (MySQL UNIQUE는 NULL끼리 겹쳐도 막지 않는다). 외래 키를 두지 않는 이유는 user_id와 같다.
+model CodeRedemption {
+  id        BigInt           @id @default(autoincrement()) @db.UnsignedBigInt
+  codeId    BigInt           @map("code_id") @db.UnsignedBigInt
+  userId    BigInt           @map("user_id") @db.UnsignedBigInt // 등록한 계정 = 혜택·라이선스를 받은 계정
+  createdAt DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  code      RedeemCode       @relation(fields: [codeId], references: [id])
+  grants    BenefitGrant[] // 프로모션 코드의 혜택마다 하나 (같은 트랜잭션에서 같이 만든다)
+  licenses  AccountLicense[] // 제품 키 등록이면 하나
+
+  @@unique([codeId, userId])
+  @@index([userId, createdAt]) // GET /me/codes: 내가 등록한 코드 최근 순
+  @@map("code_redemptions")
+}
+
+/// 제품 키의 판 = 계정 라이선스의 판. 판마다 기본 기간은 관리자 화면(FE2 admin EDITION_PRESETS)이 미리 채워 주고, 실제 기간은 운영자가 정한다
+enum CodeEdition {
+  PRO // PRO
+  MAX // MAX (PRO 위)
+  ENTERPRISE // 기업용
+}
+
+/// 라이선스가 어디서 왔는지 (account_licenses.source). 활동 기록 license.activated의 payload.source와 같은 뜻 (소문자로 적는다)
+enum LicenseSource {
+  KEY // 제품 키 등록
+  ADMIN // 운영자가 관리자 화면에서 직접 켬 (영업 계약)
+  SUBSCRIPTION // 자동결제 구독 (domains/billing). 결제가 한 번 될 때마다 그 결제 기간만큼 한 행
+}
+
+/// 요금제 판 (plan_entitlements의 키). FREE = 효과 있는 라이선스가 없는 작업실. 나머지는 CodeEdition과 같다
+enum PlanEdition {
+  FREE
+  PRO
+  MAX
+  ENTERPRISE
+}
+
+/// AI 이미지 모델 목록 (관리자 웹 '요금제'에서 운영자가 정한다, domains/ai-models). 시안을 만들 때 팀원이 고른다.
+///   model: 공급사 모델 이름 (AI_BASE_URL에 그대로 보낸다. 예: openai/gpt-image-2.6-flare)
+///   unit_price_krw: 이 모델의 장당 단가. NULL = 요금제 단가. 계정 계약 단가(users.ai_image_unit_price_krw)가 있으면 그게 먼저다
+///   is_default: 고르지 않았을 때 쓰는 모델 (켜진 것 중 하나). 표가 비면 서버 기본(AI_IMAGE_MODEL)으로 만든다
+model AiModel {
+  id           BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId     String   @unique @map("public_id") @db.Char(26)
+  model        String   @unique @db.VarChar(100)
+  label        String   @db.VarChar(40)
+  description  String?  @db.VarChar(200)
+  unitPriceKrw Decimal? @map("unit_price_krw") @db.Decimal(10, 2)
+  /// 기준 단가 (원): 운영자가 단가(unit_price_krw)를 비워 두면 이 값으로 청구한다. 공급사 원가로 잡아 둔 모델별 참고 금액
+  listPriceKrw Decimal? @map("list_price_krw") @db.Decimal(10, 2)
+  enabled      Boolean  @default(true)
+  isDefault    Boolean  @default(false) @map("is_default")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("ai_models")
+}
+
+/// 판마다 장당 단가·월 구독 가격·기본 제공 크레딧 (관리자 화면 '요금제'에서 운영자가 정한다, domains/plans).
+///   NULL = 정하지 않음 → 다음 단계 값을 따른다. 단가의 순서 (usage.service.ts planFor):
+///     계정 설정(users.ai_image_unit_price_krw) ?? 계정의 지금 판(라이선스가 없으면 FREE)의 이 표 값 ?? 서버 기본값(.env AI_IMAGE_UNIT_PRICE_KRW).
+///   월 한도는 없다: 생성은 크레딧(주간 → 잔액)과 청구로만 조절한다. 프로모션 코드 혜택(할인)은 그 위에 더한다.
+///   마이그레이션이 네 판의 행을 모두 NULL로 넣는다: 운영자가 채우기 전에는 지금까지와 똑같이 동작한다 (숫자를 지어내지 않는다).
+model PlanEntitlement {
+  edition                 PlanEdition @id
+  // 판마다 장당 단가는 두지 않는다: 단가는 계정 계약 단가 → 모델 단가 → 모델 기준 단가 순서로 정한다 (ai-model.rules.ts).
+  //   모든 모델에 기준 단가가 있어 판 단가는 쓰이지 않으면서 관리자 화면만 헷갈리게 했다
+  // 월 구독 가격(원, 부가세 포함으로 보여 준다). NULL = 이 판은 스스로 결제해 살 수 없다 (팔지 않음).
+  //   지금은 PRO만 정할 수 있다: 기업용은 영업(문의하기), 무료는 팔지 않는다 (plans/plan.rules.ts SELF_SERVE_EDITIONS).
+  //   바꾸면 새로 시작하는 구독부터 적용된다. 이미 쓰는 구독은 시작할 때의 가격(subscriptions.price_krw)으로 계속 결제한다
+  monthlyPriceKrw         Int?        @map("monthly_price_krw") @db.UnsignedInt
+  // 이 판의 기본 제공 크레딧(원/주, 매주 수요일 12시 KST 초기화). NULL = 없음 (FREE만 서버 기본값 .env FREE_WEEKLY_CREDIT_KRW)
+  weeklyCreditKrw         Int?        @map("weekly_credit_krw") @db.UnsignedInt
+  // 만들기 한도 (plans/plan.rules.ts [만들기 한도]). NULL = 제한 없음.
+  //   max_workspaces: 계정이 대표인 작업실 수 · max_projects_per_workspace: 작업실마다 지우지 않은 프로젝트 수(보관 포함)
+  //   예전엔 .env(FREE만 1·2)였다. 판마다 다르게 정하려고 이 표로 옮겼다 (마이그레이션이 FREE에 1·2를 넣는다)
+  maxWorkspaces           Int?        @map("max_workspaces") @db.UnsignedInt
+  maxProjectsPerWorkspace Int?        @map("max_projects_per_workspace") @db.UnsignedInt
+  // 프로젝트마다 올린 자료(제품·참고 사진, 문서) 수 한도. 휴지통(지운 것)·AI 시안·납품 파일은 세지 않는다. NULL = 제한 없음
+  maxFilesPerProject      Int?        @map("max_files_per_project") @db.UnsignedInt
+  updatedAt               DateTime?   @map("updated_at") @db.DateTime(3) // 운영자가 마지막으로 바꾼 시각 (처음 넣은 행은 NULL)
+  updatedBy               String?     @map("updated_by") @db.VarChar(100) // 바꾼 운영자 (지금은 관리자 토큰 하나라 늘 'admin')
+
+  @@map("plan_entitlements")
+}
+
+/// 제품 키 기간의 단위. 달 계산은 한국 시간 달력으로 한다 (license.rules.ts addPeriod)
+enum PeriodUnit {
+  DAY
+  MONTH
+}
+
+/// 계정 라이선스 한 건. 어디서 왔는지(source): 제품 키 등록(KEY) · 운영자 직접 켜기(ADMIN).
+///   판이 무엇을 바꾸는지(단가·기본 제공 크레딧)는 plan_entitlements(아래 PlanEntitlement)에 판별로 둔다.
+///   지금 효과 있는 라이선스 = revoked_at IS NULL AND starts_at <= 지금 < ends_at. 여러 행이 겹칠 수 있다(아래 연장) → 가장 늦은 끝을 쓴다.
+///   같은 판으로 연장: 새 행의 starts_at = 등록 시각, ends_at = 지금 라이선스의 끝 + 기간 (이전 행은 그대로 둔다)
+///   다른 판으로 바꿈: 효과 있는 행들의 ends_at을 지금으로 줄이고(지우지 않고 기록으로 남긴다) 새 행은 지금부터
+///   운영자가 끝냄(revoked_at): 효과 있는 행 모두 revoked_at = ends_at = 지금
+///   등록 트랜잭션이 workspaces 행을 잠근 채(FOR UPDATE) 읽고 써서, 같은 작업실에 키 두 개가 동시에 들어와도 차례로 계산한다.
+///   code_id·redemption_id: 제품 키(KEY)일 때만 값이 있다. 운영자 켜기·구독은 코드 없이 생긴다
+model AccountLicense {
+  id           BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  userId       BigInt        @map("user_id") @db.UnsignedBigInt // 라이선스를 가진 계정 (그 계정이 대표인 작업실 전부에 적용)
+  edition      CodeEdition
+  source       LicenseSource
+  startsAt     DateTime      @map("starts_at") @db.DateTime(3)
+  endsAt       DateTime      @map("ends_at") @db.DateTime(3)
+  codeId       BigInt?       @map("code_id") @db.UnsignedBigInt
+  redemptionId BigInt?       @map("redemption_id") @db.UnsignedBigInt
+  note         String?       @db.VarChar(500) // 운영자 켜기(ADMIN)의 메모 (계약 번호 등). 운영자 화면에만 보인다
+  revokedAt    DateTime?     @map("revoked_at") @db.DateTime(3)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code       RedeemCode?     @relation(fields: [codeId], references: [id], onDelete: Restrict) // 라이선스를 준 코드는 지울 수 없다
+  redemption CodeRedemption? @relation(fields: [redemptionId], references: [id], onDelete: Restrict)
+
+  @@index([userId, endsAt]) // 이 계정의 지금 라이선스 (ends_at > 지금)
+  @@index([codeId])
+  @@index([redemptionId])
+  @@map("account_licenses")
+}
+
+/// 코드 혜택의 종류 (redeem_codes.benefits[].type, benefit_grants.type)
+enum BenefitType {
+  FREE_IMAGES // 무료 AI 시안 N장 (먼저 쓰이고, 청구 0원)
+  PRICE_DISCOUNT // 장당 단가 N% 할인 · M개월 (예약 때 단가에 반영)
+  CREDIT // 크레딧 N원 (등록하는 순간 계정 잔액에 더한다, credit_ledger PROMO)
+}
+
+/// 크레딧이 바뀐 이유
+enum CreditSource {
+  PROMO // 프로모션 코드 CREDIT 혜택
+  ADMIN // 운영자가 넣거나 뺌 (사유 필수)
+  GENERATION // AI 시안 청구 금액을 크레딧으로 냄
+}
+
+/// 크레딧 원장. 잔액(users.credit_krw)이 바뀔 때마다 같은 트랜잭션에서 한 줄. 추가만 하고 고치지 않는다.
+///   amount_krw: 들어오면 +, 쓰거나 운영자가 빼면 -. balance_krw: 이 줄을 적용한 뒤 잔액 (내역 화면이 다시 더하지 않게)
+///   generation_job_id: GENERATION만. UNIQUE라 같은 작업을 두 번 빼지 않는다 (settle이 두 번 불려도)
+model CreditEntry {
+  id              BigInt       @id @default(autoincrement()) @db.UnsignedBigInt
+  userId          BigInt       @map("user_id") @db.UnsignedBigInt
+  source          CreditSource
+  amountKrw       Decimal      @map("amount_krw") @db.Decimal(12, 2)
+  balanceKrw      Decimal      @map("balance_krw") @db.Decimal(12, 2)
+  reason          String?      @db.VarChar(200) // 운영자 사유·코드 이름 등. 사용자에게도 보인다
+  generationJobId BigInt?      @unique @map("generation_job_id") @db.UnsignedBigInt
+  actor           String?      @db.VarChar(100) // ADMIN: 바꾼 운영자 이메일
+  createdAt       DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("credit_ledger")
+}
+
+/// 코드 등록으로 작업실이 받은 혜택 하나 (등록 1건 = 코드의 혜택 수만큼). 사용량 계산(usage.service.ts)이 읽는다.
+///   remaining: FREE_IMAGES만. 남은 무료 장수. 생성이 확정될 때 줄인다 (settle)
+///   startsAt·endsAt: PRICE_DISCOUNT의 기간 [startsAt, endsAt). 등록한 달의 1일 0시(한국 시간)부터 months달 뒤 1일 0시까지
+///   revokedAt: 운영자가 거둔 시각. 이후로는 효과가 없다 (이미 청구·무료 처리된 지난 사용량은 고치지 않는다)
+/// 코드의 숫자를 복사해 둔다: 등록한 뒤 코드가 바뀌거나 사용 중지돼도 이미 준 혜택은 그대로다.
+model BenefitGrant {
+  id           BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId     String      @unique @map("public_id") @db.Char(26)
+  userId       BigInt      @map("user_id") @db.UnsignedBigInt // 혜택을 받은 계정 (등록한 사람)
+  codeId       BigInt      @map("code_id") @db.UnsignedBigInt
+  redemptionId BigInt      @map("redemption_id") @db.UnsignedBigInt
+  type         BenefitType
+  amount       Int         @db.UnsignedInt
+  months       Int?        @db.UnsignedInt
+  remaining    Int?        @db.UnsignedInt
+  startsAt     DateTime    @map("starts_at") @db.DateTime(3)
+  endsAt       DateTime?   @map("ends_at") @db.DateTime(3)
+  revokedAt    DateTime?   @map("revoked_at") @db.DateTime(3)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code       RedeemCode     @relation(fields: [codeId], references: [id])
+  redemption CodeRedemption @relation(fields: [redemptionId], references: [id])
+
+  @@index([userId, type]) // 사용량 계산: 이 계정의 종류별 혜택
+  @@index([redemptionId]) // 등록 기록 → 받은 혜택들 (외래 키에도 인덱스가 있어야 한다)
+  @@map("benefit_grants")
+}
+
+// ---------- 관리자 계정 (로컬 관리자 서버 src/admin 전용, 05_admin_access.md) ----------
+// 사용자 계정(users)과 따로 둔다: 관리자는 서비스 고객이 아니고, 로그인 규칙(2단계 인증 필수·짧은 세션·역할)도 다르다.
+// 사용자 API(공개 포트)는 이 표들을 읽지 않는다. 지우지 않고 disabled_at으로 막는다 (감사 기록이 누가 했는지 계속 가리키게).
+
+/// 관리자 역할. 무엇을 할 수 있는지는 src/admin/admin-roles.ts의 표 (엔드포인트마다 @Roles, 없으면 OWNER만)
+enum AdminRole {
+  OWNER // 모든 일 + 관리자 계정 관리·감사 기록 보기
+  OPS // 사용자·작업실·라이선스·요금제·코드·혜택 보기·바꾸기, 주문·오류 보기
+  SUPPORT // 사용자·작업실·코드·오류·개요 보기 + 사용자 세션 끊기
+  FINANCE // 개요, 주문 보기·처리, 요금제·작업실 보기
+}
+
+/// 관리자 한 사람. 이메일은 소문자로 맞춰 저장한다 (admin-auth.service.ts adminEmail)
+///   password_hash: 사용자와 같은 argon2id (core/common/utils/password.ts)
+///   totp_secret: 2단계 인증(TOTP) 비밀값을 .env ADMIN_SECRET_KEY로 암호화한 값 (admin-crypto.ts). 원문은 DB에 두지 않는다.
+///     totp_enabled_at이 NULL이면 아직 등록 중(만들어 둔 비밀값을 앱에 넣고 첫 코드를 확인하기 전)이다
+///   totp_last_step: 마지막으로 받은 코드의 30초 칸 번호. 같은 코드를 두 번 쓰지 못하게(엿본 코드 재사용 방지) 이보다 큰 칸만 받는다
+///   failed_count·locked_until: 비밀번호·코드를 10번 틀리면 15분 잠근다 (서버를 다시 켜도 유지되게 DB에 둔다)
+///   must_change_password: 다른 관리자가 임시 비밀번호로 만든 계정. 첫 로그인에서 비밀번호부터 바꿔야 다른 일을 할 수 있다
+model AdminUser {
+  id                 BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId           String    @unique @map("public_id") @db.Char(26)
+  /// 로그인 아이디 (소문자·숫자·._- 4~32자, 늘 소문자로 저장). 관리자 웹은 메일을 보내지 않아 이메일로 로그인할 까닭이 없고,
+  /// 이메일 오타(gamil)처럼 틀린 주소로 만든 계정은 로그인이 꼬였다 → 아이디로 로그인한다 (admin-auth.service.ts login)
+  username           String    @unique @db.VarChar(32)
+  /// 연락용 이메일 (선택). 로그인에는 쓰지 않는다. 넣으면 겹치지 않아야 한다 (NULL은 여러 개 가능)
+  email              String?   @unique @db.VarChar(255)
+  name               String    @db.VarChar(50)
+  role               AdminRole
+  passwordHash       String    @map("password_hash") @db.VarChar(255)
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  totpSecret         String?   @map("totp_secret") @db.VarChar(255)
+  totpEnabledAt      DateTime? @map("totp_enabled_at") @db.DateTime(3)
+  totpLastStep       Int?      @map("totp_last_step") @db.UnsignedInt
+  disabledAt         DateTime? @map("disabled_at") @db.DateTime(3)
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(3)
+  lastLoginIp        String?   @map("last_login_ip") @db.VarChar(45) // 마지막으로 로그인을 마친 접속 주소 (관리자 목록에 표시)
+  failedCount        Int       @default(0) @map("failed_count") @db.UnsignedInt
+  lockedUntil        DateTime? @map("locked_until") @db.DateTime(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  sessions    AdminSession[]
+  auditLogs   AdminAuditLog[]
+  accessLogs  AdminAccessLog[]
+  siteNotices SiteNotice[]
+
+  @@map("admin_users")
+}
+
+/// 관리자 로그인 세션 한 건 (쿠키 scn_admin). id = 쿠키에 담은 무작위 토큰(32바이트)의 SHA-256: DB가 새도 쿠키를 만들 수 없게.
+///   12시간이 지나면(expires_at) 또는 1시간 동안 요청이 없으면(last_seen_at) 끝난다 (admin-session.ts sessionAlive)
+model AdminSession {
+  id         String    @id @db.Char(64)
+  adminId    BigInt    @map("admin_id") @db.UnsignedBigInt
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  lastSeenAt DateTime  @map("last_seen_at") @db.DateTime(3)
+  expiresAt  DateTime  @map("expires_at") @db.DateTime(3)
+  ip         String?   @db.VarChar(45)
+  userAgent  String?   @map("user_agent") @db.VarChar(255)
+  revokedAt  DateTime? @map("revoked_at") @db.DateTime(3)
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@map("admin_sessions")
+}
+
+/// 관리자 감사 기록: 누가(admin_id) 무엇을(action) 어디에(target_type·target_id) 했는지. 로그인 성공·실패도 남긴다.
+///   summary: 바꾼 값 요약 JSON. 비밀번호·TOTP 비밀값·코드·제품 키 글자·토큰은 넣지 않는다 (admin-audit.ts auditSummary가 한 번 더 거른다)
+///   admin_id NULL = 누구인지 모르는 시도(없는 이메일로 로그인 실패)나 서버 명령(CLI)
+model AdminAuditLog {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  adminId     BigInt?  @map("admin_id") @db.UnsignedBigInt
+  action      String   @db.VarChar(64)
+  targetType  String?  @map("target_type") @db.VarChar(32)
+  targetId    String?  @map("target_id") @db.VarChar(100)
+  summary     Json?
+  ip          String?  @db.VarChar(45)
+  /// 대상의 사람이 읽는 이름 (사용자 '이름 (마스킹한 이메일)'·작업실 이름·공지 제목 등). 남길 때 한 번 찾아 둔다:
+  /// 나중에 대상이 지워지거나 이름이 바뀌어도 그때 무엇을 했는지가 기록 그대로 읽히게 (admin-audit.service.ts labelOf)
+  targetLabel String?  @map("target_label") @db.VarChar(200)
+  /// 요청 id (응답 헤더 X-Request-Id와 같다): 서버 로그 줄과 감사 행을 이어 찾으려고 (admin/audit-context.ts)
+  requestId   String?  @map("request_id") @db.VarChar(64)
+  /// 브라우저·OS 요약 ('Chrome 131 · Windows'). 원문 UA는 길고 쓸모가 적어 요약만 남긴다
+  userAgent   String?  @map("user_agent") @db.VarChar(120)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  // 관리자 행을 지우면 '누가 했는지'가 사라지므로 막는다 (관리자는 지우지 않고 비활성으로만 둔다).
+  // 앱 코드는 이 표를 쌓기만 한다 (UPDATE·DELETE 경로 없음). 운영 DB에서는 앱 계정의 고치기·지우기 권한도 뺀다 (be-guide.html '관리자 기록 보호')
+  admin AdminUser? @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt]) // 최근 순 목록
+  @@index([adminId, createdAt]) // 한 사람 거르기
+  @@index([action, createdAt]) // 동작 거르기 (앞부분 일치)
+  @@index([targetId]) // 대상 거르기
+  @@map("admin_audit_logs")
+}
+
+// ---------- 자동결제 구독 (domains/billing, 토스페이먼츠 자동결제(빌링)) ----------
+// 계정 주인이 카드를 등록하면(빌링키) 첫 달을 바로 결제하고, 그 뒤로 달마다 같은 카드로 결제한다.
+// 결제가 될 때마다 그 기간만큼 PRO 라이선스(account_licenses, source SUBSCRIPTION)를 기존 라이선스 규칙으로 준다.
+// 자세한 흐름·동시성은 src/domains/billing/billing.service.ts 상단 주석.
+
+/// 구독 상태
+enum SubscriptionStatus {
+  INCOMPLETE // 첫 결제 전·첫 결제 실패 (아직 구독이 아니다. 화면에는 구독 없음으로 보인다)
+  ACTIVE // 쓰는 중 (cancel_at_period_end면 이번 기간이 끝나면 CANCELED)
+  PAST_DUE // 갱신 결제 실패 → 다시 시도하는 중 (1·3·7일 뒤, billing.rules.ts RETRY_DAYS). 라이선스는 이미 낸 기간 끝까지만
+  CANCELED // 해지 (기간 끝에 끝남, 또는 결제 실패 중 해지·환불하며 끝냄)
+  EXPIRED // 다시 시도를 모두 실패해 끝남
+}
+
+/// 청구서(결제 한 번) 상태
+enum InvoiceStatus {
+  PENDING // 결제를 보냈고 결과를 기다림 (서버가 그 사이 꺼지면 점검이 결제사에 물어 정리한다)
+  PAID
+  FAILED // 카드사·결제사가 거절
+  CANCELED // 결제가 결제사에 닿지 않았음 (점검이 확인. 돈이 나가지 않았다)
+  REFUNDED // 전액 환불 (운영자 환불 또는 결제사 화면에서 전액 취소). 일부 환불은 PAID + refunded_krw
+}
+
+/// 계정의 구독 한 건. 계정마다 한 행(user_id UNIQUE): 해지·만료 뒤 다시 구독하면 이 행을 새 값으로 쓴다
+///   (지난 결제는 청구서 invoices에 그대로 남는다).
+///   billing_key_enc: 결제사가 준 빌링키를 BILLING_SECRET_KEY로 AES-256-GCM 암호화한 값 (core/common/utils/sealed-secret.ts).
+///     빌링키만 있으면 그 카드로 결제할 수 있어 원문을 DB·로그에 두지 않는다. 카드 번호는 받지도 저장하지도 않는다
+///   customer_key: 결제사의 구매자 키. 작업실 id의 HMAC이라 추측할 수 없고 같은 작업실은 늘 같은 값 (billing.rules.ts customerKeyOf)
+///   card_company·card_last4: 화면용 카드 요약 (카드사 이름 + 끝 4자리만)
+///   price_krw: 구독을 시작할 때의 월 가격. 운영자가 판 가격을 바꿔도 이 구독은 이 값으로 계속 결제한다
+///   anchor_at: 결제일 기준 시각. 기간 끝 = 기준 + N개월 (한국 시간 달력, 31일에 시작하면 짧은 달은 그 달 마지막 날)
+///   past_due_since·retry_count·next_retry_at: 갱신 실패 뒤 다시 시도 (billing.rules.ts nextRetryAt)
+model Subscription {
+  id                 BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId           String             @unique @map("public_id") @db.Char(26)
+  userId             BigInt             @unique @map("user_id") @db.UnsignedBigInt // 구독한 계정 (결제하는 사람)
+  edition            CodeEdition        @default(PRO)
+  status             SubscriptionStatus
+  priceKrw           Int                @map("price_krw") @db.UnsignedInt
+  anchorAt           DateTime?          @map("anchor_at") @db.DateTime(3)
+  currentPeriodStart DateTime?          @map("current_period_start") @db.DateTime(3)
+  currentPeriodEnd   DateTime?          @map("current_period_end") @db.DateTime(3)
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  canceledAt         DateTime?          @map("canceled_at") @db.DateTime(3)
+  pastDueSince       DateTime?          @map("past_due_since") @db.DateTime(3)
+  retryCount         Int                @default(0) @map("retry_count") @db.UnsignedInt
+  nextRetryAt        DateTime?          @map("next_retry_at") @db.DateTime(3)
+  // 구독이 끝나면(해지·만료·탈퇴) 비운다: 다시 쓸 일이 없는 결제 수단을 남겨 두지 않는다 (개인정보 보호법 제21조 파기)
+  billingKeyEnc      String?            @map("billing_key_enc") @db.VarChar(512)
+  customerKey        String             @map("customer_key") @db.VarChar(64)
+  cardCompany        String?            @map("card_company") @db.VarChar(40)
+  cardLast4          String?            @map("card_last4") @db.VarChar(4)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+
+  @@index([status, currentPeriodEnd]) // 갱신할 구독 (점검)
+  @@index([status, nextRetryAt]) // 다시 시도할 구독 (점검)
+  @@map("subscriptions")
+}
+
+/// 청구서: 구독 결제 한 번 (첫 결제·갱신·다시 시도마다 한 행). public_id를 결제사 주문 번호(orderId)와 중복 방지 키(Idempotency-Key)로 쓴다
+///   → 같은 청구서를 두 번 보내도 결제사가 한 번만 결제한다.
+///   period_start·period_end: 이 결제로 사는 기간. amount_krw: 결제한(할) 금액
+///   payment_key: 결제사의 결제 키 (환불할 때 쓴다). receipt_url: 결제사가 주는 영수증 주소
+model Invoice {
+  id             BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId       String        @unique @map("public_id") @db.Char(26)
+  subscriptionId BigInt        @map("subscription_id") @db.UnsignedBigInt
+  userId         BigInt        @map("user_id") @db.UnsignedBigInt
+  periodStart    DateTime      @map("period_start") @db.DateTime(3)
+  periodEnd      DateTime      @map("period_end") @db.DateTime(3)
+  amountKrw      Int           @map("amount_krw") @db.UnsignedInt
+  status         InvoiceStatus
+  paymentKey     String?       @map("payment_key") @db.VarChar(200)
+  failureCode    String?       @map("failure_code") @db.VarChar(64)
+  failureReason  String?       @map("failure_reason") @db.VarChar(500)
+  receiptUrl     String?       @map("receipt_url") @db.VarChar(500)
+  paidAt         DateTime?     @map("paid_at") @db.DateTime(3)
+  refundedAt     DateTime?     @map("refunded_at") @db.DateTime(3)
+  refundReason   String?       @map("refund_reason") @db.VarChar(1000)
+  refundedKrw    Int           @default(0) @map("refunded_krw") @db.UnsignedInt // 돌려준 금액 합. 일부 환불이면 PAID 그대로 두고 이 값만 는다, 전액이면 REFUNDED
+  // 구독 중 더 높은 판으로 올리는 차액 결제면 올릴 판(MAX), 보통 결제(첫 달·갱신)면 null (billing.rules.ts upgradeCharge).
+  // 이 청구서는 구독 기간을 바꾸지 않고, 결제되면 구독 판과 라이선스만 올린다. 실패해도 구독은 그대로다 (billing.service.ts settle)
+  upgradeTo      String?       @map("upgrade_to") @db.VarChar(16)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt]) // 관리자 목록 거르기, 오래 남은 PENDING 점검
+  @@map("invoices")
+}
+
+/// 요금제·결제 안내를 한 번만 보내기 위한 기록 (domains/billing/billing-notice.service.ts).
+///   (작업실, 종류, 대상) 하나에 한 행. 점검(10분마다)이 같은 안내를 다시 정해도, 서버가 다시 켜져도 UNIQUE가 두 번째를 막는다.
+///   kind: billing-notice.rules.ts NOTICE_KINDS (예: license_ending_7, payment_failed)
+///   ref : 무엇에 대한 안내인지. 라이선스 안내 = 끝나는 시각(ISO), 결제 안내 = 청구서 public_id, 구독 안내 = 구독 public_id + 기간 끝 등
+///         (같은 라이선스를 연장해 끝나는 시각이 바뀌면 새 안내가 된다)
+///   안내 메일·앱 안 알림은 이 행을 쓰는 트랜잭션에서 함께 쓴다 (메일은 알림 대기열 notice_outbox, 앱 안 알림은 notifications)
+model BillingNotice {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  userId    BigInt   @map("user_id") @db.UnsignedBigInt // 안내를 받는 계정 (요금제를 가진 사람)
+  kind      String   @db.VarChar(40)
+  ref       String   @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, ref])
+  @@map("billing_notices")
+}
+
+/// 관리자 조회 기록 (개인정보의 안전성 확보조치 기준 제8조 접속기록). 관리자 서버의 로그인한 요청마다 한 행 (admin-access-log.interceptor.ts):
+/// 누가(admin_id)·언제·어디서(ip)·무엇을(method·path = 수행업무, target_id·query)·누구의 정보를(subjects = 응답에 담긴 사용자 공개 ID).
+/// 쓰기는 감사 기록(admin_audit_logs)에도 남지만, 조회·다운로드는 여기에만 남는다. 2년이 지나면 점검이 지운다 (admin-access-log-sweeper.ts)
+model AdminAccessLog {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  adminId   BigInt   @map("admin_id") @db.UnsignedBigInt
+  action    String   @db.VarChar(16) // read · download · write
+  method    String   @db.VarChar(8)
+  path      String   @db.VarChar(300) // 실제 주소의 경로 (쿼리 제외)
+  targetId  String?  @map("target_id") @db.VarChar(100) // 경로의 :id
+  query     Json? // 검색어·거르기 조건
+  subjects  Json? // 응답에 담긴 사용자 공개 ID 목록 (최대 500개)
+  status    Int      @db.UnsignedSmallInt // 응답 상태 코드
+  ip        String?  @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
+  @@index([targetId])
+  @@map("admin_access_logs")
+}
+
+/// 탈퇴한 계정의 거래 상대 기록 (분리 보관). 탈퇴하면 사용자 행의 이메일·이름을 바로 지우는데, 결제·주문 기록은 5년 보관해야 해서
+/// (전자상거래법 시행령 제6조, 국세기본법) 누구와의 거래였는지만 이 표에 따로 옮겨 둔다 (user.service.ts withdrawInTx).
+/// 결제(청구서)나 주문이 있던 계정만 남긴다. 일반 관리자 목록에는 나오지 않고, 5년이 지나면 점검이 지운다 (withdrawn-record-sweeper.ts)
+model WithdrawnBillingRecord {
+  id           BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  userPublicId String   @map("user_public_id") @db.Char(26)
+  email        String   @db.VarChar(512) // 암호화한 값 (core/common/utils/pii.ts)
+  emailIndex   String   @map("email_index") @db.Char(64) // 이메일 전체로 찾는 색인 (HMAC, pii.ts piiIndex)
+  name         String   @db.VarChar(512) // 암호화한 값
+  invoiceIds   Json     @map("invoice_ids") // 청구서 공개 ID 목록
+  withdrawnAt  DateTime @map("withdrawn_at") @db.DateTime(3)
+
+  @@index([withdrawnAt])
+  @@index([userPublicId])
+  @@index([emailIndex])
+  @@map("withdrawn_billing_records")
+}
+
+/// 광고주에게 보내는 견적서. 프로젝트마다 지금 견적서 하나 (판 기록 없이 고쳐 쓰고, 보낼 때마다 sent_at을 새로 찍는다).
+///   팀(MANAGER·담당자)만 쓰고, 광고주는 보낸 뒤(sent_at 있음)에만 읽는다 (quote.service.ts).
+///   items: [{ name, qty, unitPriceKrw }] — 금액은 qty × unitPriceKrw로 서버가 다시 계산해 total_krw에 둔다 (화면 값을 믿지 않는다)
+///   vat_included: true = 단가에 부가세 포함, false = 별도 (합계에 10% 더함)
+///   updated_by·sent_by는 표시용 이름만 쓰므로 외래 키 없이 둔다 (탈퇴해도 견적서는 남는다)
+model ProjectQuote {
+  id          BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  projectId   BigInt    @unique @map("project_id") @db.UnsignedBigInt
+  title       String    @db.VarChar(200)
+  items       Json
+  note        String?   @db.Text
+  vatIncluded Boolean   @default(true) @map("vat_included")
+  totalKrw    Decimal   @map("total_krw") @db.Decimal(14, 0)
+  updatedById BigInt?   @map("updated_by") @db.UnsignedBigInt
+  sentAt      DateTime? @map("sent_at") @db.DateTime(3)
+  sentById    BigInt?   @map("sent_by") @db.UnsignedBigInt
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_quotes")
+}
+
+// ---------- 운영 스위치·사이트 공지 (관리자 화면 '긴급 설정'·'사이트 공지') ----------
+
+/// 운영 스위치 (key → value). 관리자 화면 '긴급 설정'에서 소유자만 바꾼다 (domains/system-settings).
+///   signup_blocked: 새 가입 막기 · ai_paused: AI 시안 만들기 멈춤 · share_links_paused: 공유 링크 열기·만들기 멈춤
+///   행이 없으면 기본값: signup_blocked = .env SIGNUP_OPEN=false, 나머지 = 꺼짐. 그래서 배포 직후에도 .env 값이 그대로 이어진다.
+/// [왜 .env가 아니라 DB인가]  급할 때 서버를 다시 띄우지 않고 관리자 화면에서 바로 켜고 끄려고. 바꾼 사람·때는 감사 기록에 남는다
+model SystemSetting {
+  key       String   @id @db.VarChar(64)
+  value     Boolean
+  updatedBy String?  @map("updated_by") @db.VarChar(255) // 바꾼 관리자 이메일 (화면 표시용. 근거는 감사 기록)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("system_settings")
+}
+
+/// 사이트 공지: 관리자 화면에서 써서 사용자 사이트 홈에 띄운다 (domains/site-notices, admin-ops.controller.ts).
+///   display: BANNER = 홈 위쪽 띠, POPUP = 홈에 들어올 때 창, BOTH = 둘 다
+///   audience: 보여 줄 요금제 판 목록 (JSON 배열, 예 ["FREE","PRO"]). 빈 배열 = 모두. 판은 그 사람 계정의 판 (accountEdition)
+///   startsAt·endsAt: 보이는 기간 [startsAt, endsAt). NULL = 그 쪽 제한 없음. 관리자 화면은 한국 날짜로 고르고 서버가 시각으로 바꾼다
+///   priority: 큰 것이 먼저 (같으면 최근 것). dismissible: 사용자가 '다시 보지 않기'로 닫을 수 있는지
+///   body: 안전한 마크다운 일부 (제목·굵게·기울임·목록·링크). 화면이 글자만 그려서 HTML은 그대로 글자로 보인다 (FE core/markdown.ts)
+///   embeds: 본문 아래 붙이는 것들 (JSON 배열, 순서대로). site-notice.rules.ts normalizeEmbeds가 모양을 정한다:
+///     { kind:'image', image:<site_notice_images.public_id>, alt } · { kind:'link', title, url }
+///     영상은 따로 두지 않고 유튜브·비메오 주소 링크로 건다 (화면 안 플레이어 iframe 없음, 20261203 마이그레이션이 예전 영상 칸을 링크로 바꿨다)
+model SiteNotice {
+  id          BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId    String            @unique @map("public_id") @db.Char(26)
+  title       String            @db.VarChar(100)
+  body        String            @db.Text
+  display     SiteNoticeDisplay @default(BANNER)
+  audience    Json
+  startsAt    DateTime?         @map("starts_at") @db.DateTime(3)
+  endsAt      DateTime?         @map("ends_at") @db.DateTime(3)
+  priority    Int               @default(0)
+  dismissible Boolean           @default(true)
+  ctaLabel    String?           @map("cta_label") @db.VarChar(30)
+  ctaUrl      String?           @map("cta_url") @db.VarChar(500)
+  embeds      Json
+  active      Boolean           @default(true)
+  createdById BigInt            @map("created_by_id") @db.UnsignedBigInt
+  createdAt   DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.DateTime(3)
+
+  createdBy  AdminUser             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  dismissals SiteNoticeDismissal[]
+  images     SiteNoticeImage[]
+
+  @@index([active, priority])
+  @@map("site_notices")
+}
+
+enum SiteNoticeDisplay {
+  BANNER
+  POPUP
+  BOTH
+  HOME_TAB // 홈 [최근 알림 | 공지]의 '공지' 탭 목록에만 (띠·창으로는 안 뜬다. 오래 두고 다시 읽는 안내용)
+}
+
+/// 공지에 붙인 그림. 올릴 때 긴 변 1600px WebP로 줄여 DB 한 칸에 둔다 (프로필 사진·작업실 아이콘과 같은 방식, workspace-icon.ts).
+///   noticeId: 공지를 저장할 때 본문 embeds가 가리키는 그림을 이 공지에 묶는다. 공지를 지우면 같이 지워진다.
+///   shortcut: 올리고 공지에 쓰지 않은 그림(noticeId NULL)은 남는다, 쌓이면 오래된 것을 지우는 정리 작업을 붙인다
+model SiteNoticeImage {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId  String   @unique @map("public_id") @db.Char(26)
+  noticeId  BigInt?  @map("notice_id") @db.UnsignedBigInt
+  data      Bytes    @db.MediumBlob
+  /// 줄인 WebP의 가로·세로(px). 화면이 그림을 받기 전에 자리를 잡아 두게(<img width height>, CLS 방지) 공지 응답에 같이 보낸다.
+  /// NULL = 이 칸이 생기기 전에 올린 그림: 공지를 읽을 때 data에서 읽어 채운다(site-notice.service.ts sizesOf)
+  width     Int?
+  height    Int?
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  notice SiteNotice? @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+
+  @@index([noticeId])
+  @@map("site_notice_images")
+}
+
+/// 사용자 한 사람이 공지를 '다시 보지 않기' 한 기록. 서버에 두어 다른 기기에서도 다시 뜨지 않는다
+model SiteNoticeDismissal {
+  noticeId  BigInt   @map("notice_id") @db.UnsignedBigInt
+  userId    BigInt   @map("user_id") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  notice SiteNotice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([noticeId, userId])
+  @@index([userId])
+  @@map("site_notice_dismissals")
+}
+
+// ---------- 사용자 사이 쪽지 (domains/messages) ----------
+// 같은 작업실이나 같은 프로젝트로 묶인 사람끼리만 주고받는다 (아무에게나 보내는 스팸을 막는 기본값, message.rules.ts).
+// [개인정보]  쪽지는 서버에 저장한다. 운영자는 "신고된 쪽지와 그 앞뒤 5개"만 볼 수 있다 (admin-reports). 받은편지함 전체를 여는 관리자 API는 없다.
+// [보관]  계정이 탈퇴하면 그 사람이 보낸 쪽지 본문을 지운다 (message.service.ts removeForUser). 신고 기록의 본문 사본(snapshot)은 처리 근거라 남긴다.
+// 외래 키를 두지 않는다: User 모델에 관계를 늘리지 않고, 사용자 행은 지우지 않고 탈퇴 표시만 해서(users.status) 끊어진 id가 생기지 않는다.
+
+/// 두 사람의 쪽지 묶음. 같은 두 사람은 하나뿐이다 (user_a_id = 작은 id, user_b_id = 큰 id로 정렬해 저장)
+/// a_read_at·b_read_at: 각자 마지막으로 읽은 시각. 이보다 뒤에 상대가 보낸 쪽지가 '안 읽음'
+model DirectThread {
+  id                BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId          String    @unique @map("public_id") @db.Char(26)
+  userAId           BigInt    @map("user_a_id") @db.UnsignedBigInt
+  userBId           BigInt    @map("user_b_id") @db.UnsignedBigInt
+  aReadAt           DateTime? @map("a_read_at") @db.DateTime(3)
+  bReadAt           DateTime? @map("b_read_at") @db.DateTime(3)
+  lastAt            DateTime  @default(now()) @map("last_at") @db.DateTime(3) // 마지막 쪽지 시각 (목록 정렬)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  /// 쪽지 요청 (디스코드 '메시지 요청'처럼): 같이 일하지 않는 사람이 UID로 먼저 보낸 묶음이면 받는 사람 id. 받는 사람이 수락하거나
+  /// 답장하면 NULL(보통 묶음). 수락 전에는 보낸 사람이 쪽지 1개만 보낼 수 있다 (message.service.ts send)
+  requestTo         BigInt?   @map("request_to") @db.UnsignedBigInt
+  /// 받는 사람이 요청을 거절한 시각. 받는 사람 목록에서 사라지고 보낸 사람은 더 보낼 수 없다 (보낸 사람에게 따로 알리지 않는다)
+  requestDeclinedAt DateTime? @map("request_declined_at") @db.DateTime(3)
+
+  @@unique([userAId, userBId])
+  @@index([userAId, lastAt])
+  @@index([userBId, lastAt])
+  @@map("direct_threads")
+}
+
+/// 쪽지 한 개. 글자만 (2,000자). deleted_at = 보낸 사람이 지움("삭제된 쪽지예요"), hidden_at = 운영자가 신고 처리로 숨김
+model DirectMessage {
+  id        BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId  String    @unique @map("public_id") @db.Char(26)
+  threadId  BigInt    @map("thread_id") @db.UnsignedBigInt
+  senderId  BigInt    @map("sender_id") @db.UnsignedBigInt
+  body      String    @db.Text
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  deletedAt DateTime? @map("deleted_at") @db.DateTime(3)
+  hiddenAt  DateTime? @map("hidden_at") @db.DateTime(3)
+
+  @@index([threadId, id]) // 묶음 안 쪽지 (최신부터, id 커서)
+  @@index([senderId, createdAt]) // 보내기 횟수 제한 (분·하루)
+  @@map("direct_messages")
+}
+
+/// 차단: blocker가 blocked를 막았다. 어느 쪽이든 막혀 있으면 서로 쪽지를 보낼 수 없고, 막은 사람의 목록에서 그 묶음이 사라진다
+model UserBlock {
+  blockerId BigInt   @map("blocker_id") @db.UnsignedBigInt
+  blockedId BigInt   @map("blocked_id") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+/// 친구 (디스코드처럼 UID로 요청 → 수락). 같은 두 사람은 한 행뿐이다 (user_a_id = 작은 id, user_b_id = 큰 id).
+/// requester_id = 요청을 보낸 사람. PENDING이면 상대가 받을지 정하는 중, ACCEPTED면 친구다.
+/// 친구끼리는 같이 일하는 사이처럼 쪽지가 '요청' 칸을 거치지 않는다 (message.service.ts sharesContext).
+/// 어느 쪽이든 막으면 이 행을 지운다 (막은 뒤에도 친구로 남아 있으면 접속 상태가 계속 보였다)
+model Friendship {
+  userAId     BigInt           @map("user_a_id") @db.UnsignedBigInt
+  userBId     BigInt           @map("user_b_id") @db.UnsignedBigInt
+  requesterId BigInt           @map("requester_id") @db.UnsignedBigInt
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  acceptedAt  DateTime?        @map("accepted_at") @db.DateTime(3)
+
+  @@id([userAId, userBId])
+  @@index([userBId])
+  @@index([requesterId, createdAt]) // 친구 요청 횟수 제한 (하루)
+  @@map("friendships")
+}
+
+enum FriendshipStatus {
+  PENDING // 요청 보냄
+  ACCEPTED // 친구
+}
+
+enum MessageReportReason {
+  SPAM // 스팸
+  ABUSE // 욕설·괴롭힘
+  SCAM // 사기·피싱
+  OTHER // 기타
+}
+
+enum MessageReportStatus {
+  NEW // 새로 들어옴
+  RESOLVED // 처리됨
+  DISMISSED // 기각
+}
+
+/// 쪽지 신고. snapshot = 신고할 때의 본문 (보낸 사람이 나중에 지워도 처리 근거가 남게). 한 사람이 같은 쪽지를 두 번 신고하지 않는다
+model MessageReport {
+  id         BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  publicId   String              @unique @map("public_id") @db.Char(26)
+  messageId  BigInt              @map("message_id") @db.UnsignedBigInt
+  threadId   BigInt              @map("thread_id") @db.UnsignedBigInt
+  reporterId BigInt              @map("reporter_id") @db.UnsignedBigInt
+  targetId   BigInt              @map("target_id") @db.UnsignedBigInt // 신고당한 사람 (쪽지를 보낸 사람)
+  reason     MessageReportReason
+  memo       String?             @db.VarChar(500)
+  snapshot   String              @db.Text
+  status     MessageReportStatus @default(NEW)
+  note       String?             @db.VarChar(1000) // 운영자 처리 메모
+  handledBy  BigInt?             @map("handled_by") @db.UnsignedBigInt // admin_users.id
+  handledAt  DateTime?           @map("handled_at") @db.DateTime(3)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@unique([messageId, reporterId])
+  @@index([status, createdAt])
+  @@map("message_reports")
+}

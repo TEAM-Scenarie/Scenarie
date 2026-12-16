@@ -1,0 +1,13 @@
+# 줄바꿈을 항상 LF로 통일한다.
+# Windows의 git 기본 설정(core.autocrlf=true)은 파일을 CRLF로 꺼내는데,
+# Prettier 규칙(endOfLine: lf)과 맞지 않아 `npm run lint`가 모든 줄에서 오류를 낸다.
+* text=auto eol=lf
+
+# 바이너리 파일은 줄바꿈 변환을 하지 않는다
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.heic binary
+*.pdf binary
+*.ico binary

@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light dark;
+  --btn-bg: var(--color-board); --btn-ink: var(--color-board-type); --btn-bg-hover: var(--color-ink-2); --color-scrim: oklch(26% 0.006 260);
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-2xs: 0.6875rem; --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
+  --container: 1480px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  --color-paper: oklch(97.5% 0.002 260); --color-paper-2: oklch(95% 0.003 260); --color-paper-3: oklch(92% 0.004 260);
+  --color-ink: oklch(24% 0.006 260); --color-ink-2: oklch(34% 0.007 260); --color-muted: oklch(48% 0.008 260);
+  --color-rule: oklch(89% 0.004 260); --color-rule-2: oklch(82% 0.005 260);
+  --color-accent: oklch(76% 0.075 78); --color-accent-ink: oklch(21% 0.012 38); --color-accent-2: oklch(50% 0.1 72); --color-focus: oklch(52% 0.12 72);
+  --color-cotton: oklch(99.3% 0.001 260); --color-desk: oklch(95% 0.003 260); --color-print: oklch(24% 0.006 260);
+  --color-board: oklch(29% 0.006 260); --color-board-type: oklch(97% 0.002 260); --color-paid: oklch(50% 0.1 72); --color-client: oklch(95% 0.012 85);
+  --tone-honey: oklch(95% 0.035 88); --tone-honey-ink: oklch(42% 0.07 78); --tone-clay: oklch(95% 0.02 50); --tone-clay-ink: oklch(45% 0.07 40); --tone-olive: oklch(95% 0.028 130); --tone-olive-ink: oklch(40% 0.06 135); --tone-stone: oklch(94.5% 0.006 260); --tone-stone-ink: oklch(38% 0.012 260);
+  --shade: 30% 0.01 260; --lit: 100% 0.005 80; --deep: 7% 0.01 40;
+  --font-display: "NanumSquareRound", "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif; --font-body: "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "Geist Mono", ui-monospace, monospace;
+  --radius-sm: 4px; --radius-card: 8px; --radius-input: 6px; --radius-lg: 12px; --radius-pill: 999px; --radius-stock: 8px; --rule-hair: 1px;
+  --prefs-nav-w: 17.5rem; /* 설정 창 왼쪽 메뉴 폭 (아래 저장 줄이 그만큼 비켜 선다) */
+  --shadow-card: 0 1px 2px oklch(20% 0.01 35 / 0.05);
+  --edge-stock: inset 0 1px 0 oklch(var(--lit) / 0.9), inset 0 -1px 0 oklch(var(--shade) / 0.07), 0 0 0 0.5px oklch(var(--shade) / 0.22), 0 1px 0 oklch(var(--shade) / 0.12);
+  --cast-stock: 6px 5px 10px -6px oklch(var(--shade) / 0.3); --cast-stock-lift: 12px 10px 18px -8px oklch(var(--shade) / 0.3);
+  --shadow-soft: 0 0 0 1px oklch(var(--shade) / 0.1), 0 6px 18px -8px oklch(var(--shade) / 0.28);
+  --press-groove: inset 1px 1.5px 2px oklch(var(--shade) / 0.16), inset -1px -1px 0 oklch(var(--lit) / 0.9), 0 0 0 0.5px oklch(var(--shade) / 0.2);
+  --tracking-display: -0.03em; --display-weight: 800;
+}
+
+/* 다크 모드: 색을 뒤집지 않고 같은 색상(hue)으로 다시 계산한다. 그림자는 끄고 얇은 테두리로 대신한다 */
+[data-mode="light"] { color-scheme: light; } /* 밝게를 고르면 OS가 다크여도 기본 컨트롤은 밝게 */
+[data-mode="dark"] {
+  color-scheme: dark; /* 앱 테마를 직접 고르면 라디오 같은 기본 컨트롤도 따라가게 (OS 테마를 따르지 않게) */
+  --color-paper: oklch(22% 0.005 260); --color-paper-2: oklch(25.5% 0.006 260); --color-paper-3: oklch(29% 0.007 260);
+  --color-ink: oklch(95% 0.002 260); --color-ink-2: oklch(86% 0.004 260); --color-muted: oklch(76% 0.006 260);
+  --color-rule: oklch(35% 0.006 260); --color-rule-2: oklch(42% 0.007 260);
+  --color-accent: oklch(80% 0.06 78); --color-accent-ink: oklch(20% 0.012 38); --color-accent-2: oklch(80% 0.07 75); --color-focus: oklch(80% 0.09 75);
+  --color-cotton: oklch(26.5% 0.006 260); --color-desk: oklch(24% 0.005 260); --color-print: oklch(94% 0.002 260);
+  --color-board: oklch(31% 0.007 260); --color-board-type: oklch(96% 0.002 260); --color-paid: oklch(80% 0.08 75); --color-client: oklch(26% 0.014 85);
+  --color-error: oklch(72% 0.14 27); --color-success: oklch(74% 0.1 150);
+  --tone-honey: oklch(33% 0.035 85); --tone-honey-ink: oklch(88% 0.07 88); --tone-clay: oklch(32% 0.025 45); --tone-clay-ink: oklch(86% 0.05 45); --tone-olive: oklch(32% 0.03 130); --tone-olive-ink: oklch(86% 0.06 130); --tone-stone: oklch(31% 0.006 260); --tone-stone-ink: oklch(86% 0.008 260);
+  --edge-stock: inset 0 0 0 1px var(--color-rule); --cast-stock: 0 0 0 0 transparent; --cast-stock-lift: 0 0 0 0 transparent;
+  --shadow-soft: inset 0 0 0 1px var(--color-rule); --press-groove: inset 0 0 0 1px var(--color-rule-2);
+  --btn-bg: var(--color-accent); --btn-ink: var(--color-accent-ink); --btn-bg-hover: oklch(86% 0.05 78); --color-scrim: oklch(12% 0.004 260);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) {
+  --color-paper: oklch(22% 0.005 260); --color-paper-2: oklch(25.5% 0.006 260); --color-paper-3: oklch(29% 0.007 260);
+  --color-ink: oklch(95% 0.002 260); --color-ink-2: oklch(86% 0.004 260); --color-muted: oklch(76% 0.006 260);
+  --color-rule: oklch(35% 0.006 260); --color-rule-2: oklch(42% 0.007 260);
+  --color-accent: oklch(80% 0.06 78); --color-accent-ink: oklch(20% 0.012 38); --color-accent-2: oklch(80% 0.07 75); --color-focus: oklch(80% 0.09 75);
+  --color-cotton: oklch(26.5% 0.006 260); --color-desk: oklch(24% 0.005 260); --color-print: oklch(94% 0.002 260);
+  --color-board: oklch(31% 0.007 260); --color-board-type: oklch(96% 0.002 260); --color-paid: oklch(80% 0.08 75); --color-client: oklch(26% 0.014 85);
+  --color-error: oklch(72% 0.14 27); --color-success: oklch(74% 0.1 150);
+  --tone-honey: oklch(33% 0.035 85); --tone-honey-ink: oklch(88% 0.07 88); --tone-clay: oklch(32% 0.025 45); --tone-clay-ink: oklch(86% 0.05 45); --tone-olive: oklch(32% 0.03 130); --tone-olive-ink: oklch(86% 0.06 130); --tone-stone: oklch(31% 0.006 260); --tone-stone-ink: oklch(86% 0.008 260);
+  --edge-stock: inset 0 0 0 1px var(--color-rule); --cast-stock: 0 0 0 0 transparent; --cast-stock-lift: 0 0 0 0 transparent;
+  --shadow-soft: inset 0 0 0 1px var(--color-rule); --press-groove: inset 0 0 0 1px var(--color-rule-2);
+  --btn-bg: var(--color-accent); --btn-ink: var(--color-accent-ink); --btn-bg-hover: oklch(86% 0.05 78); --color-scrim: oklch(12% 0.004 260);
+  }
+}

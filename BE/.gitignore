@@ -1,0 +1,77 @@
+# dependencies and package-manager caches
+node_modules/
+.npm/
+
+# build and test output
+dist/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+
+# environment files and backup copies (commit only .env.example)
+.env*
+!.env.example
+
+# uploads (local storage)
+/uploads/*
+!/uploads/.gitkeep
+
+# logs and diagnostic reports
+logs/
+*.log
+npm-debug.log*
+/report.*.json
+
+# local caches and temporary files
+.cache/
+.eslintcache
+/tmp/
+/temp/
+*.tmp
+*.swp
+*.swo
+*~
+
+# local database storage and backups
+/mysql-data/
+/backups/
+/dumps/
+*.sql.gz
+*.sql.zip
+*.dump
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite3-journal
+
+# credentials and private certificates
+/.aws/
+/.ssh/
+/.docker/
+/.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# local agent settings and session data
+/.codex/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Postman local workspace (collections, environments may contain tokens)
+/.postman/
+/postman/
+
+# Keep package-lock.json and prisma/migrations/ under version control.
+
+# Prisma 7이 만드는 클라이언트 코드 (npm run prisma:generate로 다시 만든다)
+/src/generated/

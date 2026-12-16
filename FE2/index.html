@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- viewport-fit=cover: 노치·홈 막대가 있는 폰에서도 화면을 끝까지 쓰고, 아래 탭 막대는 safe-area 만큼 띄운다 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- 폰 브라우저 주소창 색을 바탕색과 맞춘다 -->
+    <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#262729" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Scenarié 작업실</title>
+    <meta name="description" content="시안부터 납품까지, 광고 제작을 한곳에서. 브리프를 쓰고 AI 시안으로 광고주와 먼저 맞춘 뒤 결과물까지 주고받아요." />
+    <!-- 링크 미리보기 (디스코드·카톡·슬랙·X 등). 메신저는 이미지 주소를 절대 주소로만 읽어서, 사이트 주소를 빌드 값 VITE_SITE_URL로 넣는다
+         (.env.production = https://scenarie.xyz, 개발 서버 빌드는 VITE_SITE_URL=https://dev.scenarie.xyz). og.png는 public/에 있는 1200×630 그림 -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Scenarié" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:title" content="Scenarié · 시안부터 납품까지, 광고 제작을 한곳에서" />
+    <meta property="og:description" content="브리프를 쓰고, AI 시안으로 광고주와 먼저 맞추고, 결과물까지 같은 자리에서 주고받아요." />
+    <meta property="og:url" content="%VITE_SITE_URL%/" />
+    <meta property="og:image" content="%VITE_SITE_URL%/og.png?v=20261124" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Scenarié: 시안부터 납품까지, 광고 제작을 한곳에서. AI로 만든 제품 시안 사진들" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- 디스코드 미리보기 왼쪽 띠 색: 위 theme-color(바탕색) 대신 브랜드 금색을 쓰게 media 없는 값을 하나 더 둔다 -->
+    <meta name="theme-color" content="#c9a96e" />
+    <!-- 첫 그림 전에 테마·글자 크기 적용 (public/prefs-init.js). 일부러 module·defer 없이 바로 실행 -->
+    <script src="/prefs-init.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>이 작업실은 자바스크립트가 켜져 있어야 열립니다.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

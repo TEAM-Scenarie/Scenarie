@@ -1,0 +1,149 @@
+# 프로젝트 이름을 고정한다. 기본값은 폴더 이름이라, 저장소를 BE/ 폴더로 옮기면서 "be"로 바뀌어
+# 기존 컨테이너·볼륨(scenarie_be_mysql-data 등) 대신 빈 볼륨을 새로 만들게 된다.
+name: scenarie_be
+# 이 파일은 BE/docker/에 있고 .env는 BE/에 있다. ${...} 값은 BE/.env에서 읽어야 하므로
+# BE 폴더에서 -f docker/compose.yml --env-file .env 를 붙여 실행한다 (npm run db:up이 대신 붙여 준다).
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: scenarie-mysql
+    restart: unless-stopped
+    # 비밀번호는 기본값 없이 .env에서만 받는다 (값이 없으면 compose가 시작하지 않음).
+    # 예전처럼 root·scenarie로 조용히 뜨면, 같은 서버의 다른 프로세스·컨테이너가 알려진 비밀번호로 접속할 수 있다.
+    # 운영 값은 openssl rand -hex 32 처럼 URL에 그대로 넣을 수 있는 문자로 만든다 (아래 DATABASE_URL에 들어감)
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?.env에 MYSQL_ROOT_PASSWORD를 설정하세요}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-scenarie}
+      MYSQL_USER: ${MYSQL_USER:-scenarie}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?.env에 MYSQL_PASSWORD를 설정하세요}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      # 호스트 포트는 3307: PC에 따로 설치된 MySQL(보통 3306)과 겹치지 않게. 컨테이너 안은 3306 그대로
+      - '127.0.0.1:3307:3306' # 외부 노출 금지, 로컬에서만
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 볼륨을 처음 만들 때 shadow·test DB를 같이 만든다 (docker/mysql-init/01-databases.sql)
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # AI 시안 생성 작업 큐(BullMQ)용. 작업 목록을 디스크에도 남기도록 appendonly를 켠다 (재시작해도 대기 작업 유지)
+  # REDIS_PASSWORD가 있으면 비밀번호를 건다 (운영은 필수: 앱이 비밀번호 없는 REDIS_URL로는 시작하지 않는다).
+  # 개발에서는 비워 둬도 된다. 값은 셸이 컨테이너 안에서 읽는다 ($$ = compose가 미리 바꾸지 않게 하는 표기)
+  redis:
+    image: redis:7.4-alpine
+    container_name: scenarie-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - set -- redis-server --appendonly yes; [ -z "$$REDIS_PASSWORD" ] || set -- "$$@" --requirepass "$$REDIS_PASSWORD"; exec "$$@"
+    ports:
+      - '127.0.0.1:6379:6379' # 외부 노출 금지, 로컬에서만
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      # 비밀번호가 있으면 REDISCLI_AUTH로 넘긴다. 인증 실패(NOAUTH)도 정상으로 보지 않도록 PONG을 확인한다
+      test:
+        - CMD-SHELL
+        - '[ -z "$$REDIS_PASSWORD" ] || export REDISCLI_AUTH="$$REDIS_PASSWORD"; redis-cli ping | grep -q PONG'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 마이그레이션 한 번 돌리고 끝나는 서비스 (#17). api·worker는 이게 성공해야 뜬다.
+  # 예전엔 API가 뜰 때마다 prisma migrate deploy를 먼저 돌려 재시작이 그만큼 느렸고, 여러 대면 동시에 돌았다
+  migrate:
+    build:
+      context: ..
+      # 제외 목록은 Dockerfile 옆 Dockerfile.dockerignore (BuildKit이 컨텍스트 루트의 .dockerignore 대신 읽는다)
+      dockerfile: docker/Dockerfile
+    container_name: scenarie-migrate
+    restart: 'no'
+    profiles: ['app']
+    env_file: ../.env
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-scenarie}:${MYSQL_PASSWORD:?.env에 MYSQL_PASSWORD를 설정하세요}@mysql:3306/${MYSQL_DATABASE:-scenarie}
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # 작업 큐 워커·주기 정리·시작 시 채우기 (#17, src/worker.ts). HTTP를 열지 않는다. 리더 잠금을 쥔 한 대만 돈다
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: scenarie-worker
+    restart: unless-stopped
+    # 종료 유예는 가장 긴 작업(AI 생성 최대 약 3분)보다 길게: 기본 10초면 처리 중인 생성 작업이 SIGKILL로 끊겨
+    # 처음부터 다시 돌았다 (prisma.service.ts onApplicationShutdown과 함께). tini가 PID 1로 신호를 넘긴다
+    init: true
+    stop_grace_period: 240s
+    profiles: ['app']
+    env_file: ../.env
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-scenarie}:${MYSQL_PASSWORD:?.env에 MYSQL_PASSWORD를 설정하세요}@mysql:3306/${MYSQL_DATABASE:-scenarie}
+      REDIS_URL: redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD:-}@}redis:6379
+    command: ['node', 'dist/worker']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: scenarie-api
+    restart: unless-stopped
+    # tini가 PID 1로 신호를 넘기고 좀비 프로세스를 거둔다. API에는 이제 긴 작업이 없어(워커로 옮김) 종료 유예는
+    # 진행 중인 요청·업로드가 끝날 만큼만 둔다 (#17)
+    init: true
+    stop_grace_period: 60s
+    profiles: ['app'] # 개발 중엔 로컬 npm run start:dev, 서버에서는 --profile app
+    env_file: ../.env
+    # 뜬 뒤 상태 확인이 200이어야 healthy. admin·nginx 앞에서 "떴다"의 기준 (busybox wget은 alpine에 들어 있다)
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    environment:
+      # HTTP만 (#17): 워커·정리는 worker 서비스가 돈다
+      PROCESS_ROLE: api
+      DATABASE_URL: mysql://${MYSQL_USER:-scenarie}:${MYSQL_PASSWORD:?.env에 MYSQL_PASSWORD를 설정하세요}@mysql:3306/${MYSQL_DATABASE:-scenarie}
+      # 비밀번호가 없으면 redis://redis:6379 (운영에서는 앱이 시작하지 않는다)
+      REDIS_URL: redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD:-}@}redis:6379
+      # 호스트의 리버스 프록시가 127.0.0.1:3000으로 연결해도, 컨테이너에는 Docker 브리지 게이트웨이(172.x.0.1 등)가
+      # 접속한 것으로 보인다. 그 주소를 믿어야 X-Forwarded-For의 실제 사용자 IP로 요청 한도·세션 IP를 기록한다.
+      # 브리지 대역은 Docker가 고르므로(172.16/12·192.168/16) 고정 IP 대신 사설 대역 이름(uniquelocal)을 쓴다.
+      # 이 포트는 127.0.0.1에만 열려 있어 그 대역에서 오는 연결은 이 서버 안의 프록시뿐이다. .env 값이 있으면 그 값을 쓴다
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-loopback,uniquelocal}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:3000:3000' # 리버스 프록시 뒤에서만 노출
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  mysql-data:
+  redis-data:
+  uploads:

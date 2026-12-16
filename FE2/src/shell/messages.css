@@ -1,0 +1,89 @@
+/* 쪽지 전용 화면. 대화 목록, 읽는 영역, 작성 영역의 대비와 간격을 분리한다. */
+/* 쪽지는 보던 화면 위에 뜨는 가운데 창이다: 전체 화면으로 덮으면 보던 프로젝트를 보며 답할 수 없었다 (앱 규칙: 이동 대신 떠 있는 창).
+   휴대폰 폭에서만 아래 @media가 전체 화면으로 바꾼다 */
+.dialog:has(.dm) { width: min(60rem, calc(100dvw / var(--ui-zoom, 1)) - 2 * var(--space-lg)); max-inline-size: none; block-size: min(37.5rem, calc(100dvh / var(--ui-zoom, 1)) - 2 * var(--space-lg)); max-block-size: none; margin: auto; border-radius: var(--radius-lg); }
+.dialog:has(.dm) > .dialog__body { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; gap: 0; padding: 0; overflow: hidden; }
+.dialog:has(.dm) > .dialog__body > .dialog__head { margin: 0; padding: 16px 24px; border-bottom: 1px solid var(--color-rule); }
+.dialog:has(.dm) > .dialog__body > .dialog__head h2 { font-size: var(--text-lg); }
+.dm { container: messages / inline-size; grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr); flex: 1; min-block-size: 0; border: 0; border-radius: 0; background: var(--color-paper); }
+.dm__side { padding: 20px 14px 12px; gap: 16px; background: var(--color-cotton); border-inline-end: 1px solid var(--color-rule); }
+.dm__side-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-inline: 6px; }
+.dm__side-title > b { font-size: var(--text-lg); letter-spacing: -.03em; }
+.dm__compose-new { display: inline-flex; align-items: center; gap: 6px; min-block-size: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-card); background: var(--color-ink); color: var(--color-paper); font: 600 var(--text-sm)/1.3 var(--font-body); cursor: pointer; }
+.dm__compose-new .icon { inline-size: 16px; block-size: 16px; }
+.dm__sidehead { gap: 8px; }
+.dm__search { display: flex; align-items: center; gap: 8px; flex: 1; min-inline-size: 0; padding-inline: 12px; border: 1px solid var(--color-rule); border-radius: var(--radius-lg); background: var(--color-paper); color: var(--color-muted); }
+.dm__search:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.dm__search .icon { flex: none; inline-size: 16px; block-size: 16px; }
+.dm__search .input { min-inline-size: 0; min-block-size: 42px; padding: 6px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; font-size: var(--text-sm); }
+.dm__friends { min-block-size: 48px; padding: 8px; border: 1px solid var(--color-rule); border-radius: var(--radius-lg); }
+.dm__friends .dm__ops { background: transparent; inline-size: 28px; block-size: 28px; }
+.dm__folders { gap: 4px; padding: 4px; border-radius: var(--radius-lg); background: var(--color-paper-2); }
+.dm__folder { min-block-size: 36px; border-radius: var(--radius-input); font-size: var(--text-sm); }
+.dm__folder[aria-pressed="true"] { background: var(--color-cotton); box-shadow: 0 1px 4px color-mix(in oklab, var(--color-ink) 8%, transparent); }
+.dm__threads { gap: 6px; padding-block-end: 8px; scrollbar-width: thin; }
+.dm__listlabel { padding: 12px 10px 2px; margin: 0; font-size: var(--text-xs); color: var(--color-muted); letter-spacing: .02em; }
+.dm__thread { min-block-size: 64px; padding: 12px 10px; gap: 12px; border-radius: var(--radius-lg); }
+.dm__thread:hover { background: var(--color-paper); }
+.dm__thread.is-on { background: color-mix(in oklab, var(--color-accent) 15%, var(--color-paper)); box-shadow: inset 3px 0 var(--color-accent); }
+.dm__tmain { gap: 5px; }
+.dm__trow { gap: 8px; }
+.dm__trow b { font-size: var(--text-sm); }
+.dm__tmain > .muted { font-size: var(--text-xs); line-height: 1.45; }
+.dm__ttime { font-size: var(--text-xs); }
+.dm__main { padding: 0 24px; background: var(--color-paper); }
+.dm__head { flex: none; min-block-size: 82px; padding-block: 16px; gap: 12px; }
+.dm__who { gap: 3px; }
+.dm__who > b { font-size: var(--text-md); }
+.dm__who > .muted { font-size: var(--text-xs); }
+.dm__msgs { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); padding-block: 20px; gap: 0; scrollbar-width: thin; scroll-padding-block: 20px; }
+/* Discord식: 내 쪽지도 왼쪽 정렬, 말풍선 없이 아바타+이름+시간 헤더 아래 본문을 이어 붙인다. */
+.dm__msg { min-inline-size: 0; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 2px 8px; margin: 0; border-radius: var(--radius-input); }
+.dm__msg.is-head { margin-block-start: 14px; padding-block-start: 4px; }
+.dm__msg:hover { background: var(--color-paper-2); }
+.dm__msgavatar, .dm__me { inline-size: 40px; block-size: 40px; }
+.dm__body { min-inline-size: 0; }
+.dm__meta { gap: 8px; margin-block-end: 2px; }
+.dm__meta b { font-weight: 600; }
+.dm__meta time { font-size: var(--text-xs); }
+.dm__text { line-height: 1.6; font-size: var(--text-sm); }
+.dm__hovertime { font-size: var(--text-2xs); }
+.dm__acts { top: -12px; inset-inline-end: 8px; }
+.dm__acts .icon-btn { min-inline-size: 32px; min-block-size: 32px; }
+.dm__sep { margin-block: 16px 6px; gap: 12px; font-size: var(--text-xs); }
+.dm__sep:not(.dm__sep--new)::before, .dm__sep:not(.dm__sep--new)::after { opacity: .6; }
+.dm__composer { flex: none; margin-block: 12px 16px; padding: 12px; gap: 8px 12px; border: 1px solid var(--color-rule-2); border-radius: var(--radius-lg); background: var(--color-cotton); box-shadow: 0 4px 16px color-mix(in oklab, var(--color-ink) 3%, transparent); }
+.dm__composer:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.dm__composer textarea { padding: 6px; min-block-size: 52px; max-block-size: 10rem; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; line-height: 1.6; }
+.dm__composer > .icon-btn { min-inline-size: 44px; min-block-size: 44px; border-radius: var(--radius-lg); background: var(--color-ink); color: var(--color-paper); }
+.dm__composer > .icon-btn:disabled { background: var(--color-paper-2); color: var(--color-muted); opacity: .65; }
+.dm__hint { padding-inline: 6px; gap: 8px; flex-wrap: wrap; line-height: 1.5; font-size: var(--text-xs); }
+.dm__welcome { gap: 16px; padding: 32px; }
+.dm__welcome h2 { max-inline-size: 16ch; font-size: var(--text-2xl); line-height: 1.3; }
+.dm__welcome p { max-inline-size: 30ch; font-size: var(--text-sm); line-height: 1.7; }
+.dm__welcomeicon { inline-size: 72px; block-size: 72px; border-radius: 24px; background: color-mix(in oklab, var(--color-accent) 15%, var(--color-cotton)); color: var(--color-accent-2); }
+.dm__welcome .btn { margin-block-start: 8px; }
+.dm__new { padding-block: 20px; }
+.dm__request { padding: 16px; border-radius: var(--radius-lg); }
+.dm__start { padding: 28px 4px; gap: 8px; }
+.dm__back { min-block-size: 44px; margin: 0; }
+@container messages (max-width: 45rem) {
+  .dm__side { padding: 16px; border: 0; }
+  .dm__main { padding-inline: 16px; }
+  .dm__head { min-block-size: 72px; }
+  .dm__welcome { padding: 24px 12px; }
+}
+@media (max-width: 45rem) {
+  html:has(.dialog[open] .dm) { scrollbar-gutter: auto; }
+  .dialog:has(.dm) { width: calc(100dvw / var(--ui-zoom, 1)); block-size: calc(100dvh / var(--ui-zoom, 1)); margin: 0; border-radius: 0; }
+  .dialog:has(.dm) > .dialog__body > .dialog__head { padding: max(12px, env(safe-area-inset-top)) 16px 12px; }
+  .dm { grid-template-columns: minmax(0, 1fr); }
+  .dm.has-pick .dm__side { display: none; }
+  .dm:not(.has-pick) .dm__main { display: none; }
+  .dm__main { padding-block-end: env(safe-area-inset-bottom); }
+  .dm__back { display: inline-flex; }
+}
+@media (pointer: coarse) {
+  .dm :is(.icon-btn, .dm__folder, .dm__compose-new) { min-inline-size: 44px; min-block-size: 44px; }
+  .dm__acts { opacity: 1; }
+}

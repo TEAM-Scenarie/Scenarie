@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 관리자 화면: 검색 엔진에 올리지 않는다 (관리자 서버는 127.0.0.1에서만 열리지만, 혹시 밖에 열려도) -->
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Scenarié Admin</title>
+    <!-- 인라인 스크립트를 두지 않는다: 관리자 서버 CSP가 script-src 'self'라 막힌다 (테마는 src/admin/main.tsx에서 건다) -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>관리자 화면은 자바스크립트가 켜져 있어야 열려요.</noscript>
+    <script type="module" src="/src/admin/main.tsx"></script>
+  </body>
+</html>

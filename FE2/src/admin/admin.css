@@ -1,0 +1,506 @@
+/* 관리자 화면에만 있는 조각. 나머지(사이드바·버튼·표·탭·창·보드)는 app.css를 그대로 쓴다: 사용자 앱과 같은 모양이어야
+ * 운영자가 같은 서비스로 느끼고, 디자인을 고칠 때도 한 곳만 고친다. 여기 색은 모두 tokens.css의 토큰 (밝게·어둡게 자동) */
+
+/* 사이드바 맨 위: 로고 + Admin 배지 (사용자 앱의 로고 자리와 같은 높이) */
+.admin-brand { display: flex; align-items: center; gap: var(--space-xs); min-height: 56px; padding: var(--space-md) var(--space-xs) var(--space-xs); text-decoration: none; }
+.admin-brand .side__logo { margin-left: var(--space-sm); }
+.admin-badge { padding: 2px var(--space-xs); border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-ink); font: 700 var(--text-xs)/1.4 var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; }
+.admin .side__rule { margin: 0 var(--space-sm); border: 0; border-top: 1px solid var(--color-rule); }
+/* 메뉴 줄 오른쪽의 작은 영어 이름: 사용자 앱의 영어 머리말(data-en)과 같은 결 */
+.admin-en { margin-left: auto; font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted); }
+/* 사이드바 아래: 내 이름 + 역할 배지, 그 아래 테마·비밀번호·로그아웃 아이콘 */
+.admin-me { display: grid; gap: var(--space-2xs); padding-inline: var(--space-sm); }
+.admin-me__who { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
+.admin-me__who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.admin-me__tools { display: flex; gap: 2px; }
+/* 역할 배지: 소유자 점토, 운영 올리브, 지원 돌, 재무 꿀색 (app.css 파스텔) */
+.admin-role { display: inline-flex; align-items: center; padding: 1px var(--space-xs); border-radius: var(--radius-pill); background: var(--tint); color: var(--tint-ink); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.admin-role--owner { --tint: var(--tone-clay); --tint-ink: var(--tone-clay-ink); }
+.admin-role--ops { --tint: var(--tone-olive); --tint-ink: var(--tone-olive-ink); }
+.admin-role--support { --tint: var(--tone-stone); --tint-ink: var(--tone-stone-ink); }
+.admin-role--finance { --tint: var(--tone-honey); --tint-ink: var(--tone-honey-ink); }
+
+/* 로그인 쪽 카드 (Auth.tsx) */
+.admin-token__logo { margin-left: 0; }
+/* 칸 폭을 카드 폭에 묶는다: 안 그러면 QR 옆 비밀값 줄의 최소 폭이 카드 밖으로 밀어낸다 */
+.admin-token { grid-template-columns: minmax(0, 1fr); }
+.admin-token .text-btn { justify-self: center; }
+.admin-otp { font: 600 var(--text-xl)/1.2 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: 0.3em; text-align: center; }
+.admin-totp { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.admin-totp img, .admin-totp__qr { flex: none; width: 152px; height: 152px; border-radius: var(--radius-input); background: #fff; }
+.admin-totp > div { min-width: 0; }
+/* .admin-code(한 줄)보다 뒤에 오지 않아도 이기게 두 단계로: 비밀값은 칸 폭에 맞춰 네 글자 묶음 사이에서 줄을 바꾼다 */
+.admin-totp .admin-totp__secret, .admin-totp .field__label { display: block; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.admin-totp__secret { font-size: var(--text-sm); user-select: all; }
+@media (max-width: 480px) { .admin-totp { flex-direction: column; align-items: stretch; } .admin-totp img { align-self: center; } }
+
+/* 관리자 만들기: 임시 비밀번호 한 줄 + 복사 */
+.admin-temp { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-input); background: var(--color-paper-2); font-size: var(--text-lg); user-select: all; }
+/* 역할 고르기: 줄마다 배지 + 할 수 있는 일 */
+.admin-roles { display: grid; gap: var(--space-2xs); margin: 0; padding: 0; border: 0; }
+.admin-roles__item { display: grid; grid-template-columns: auto 5.5rem minmax(0, 1fr); align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-input); cursor: pointer; }
+.admin-roles__item:has(input:checked) { border-color: var(--color-accent); background: var(--color-paper-2); }
+.admin-roles__item small { color: var(--color-muted); font-size: var(--text-xs); }
+.admin-roles__item .admin-role { justify-self: start; }
+
+/* 넓은 창: 상세(팀원 목록·사용량 설정)는 기본 34rem보다 넓게 */
+.admin .dialog { width: min(100% - 2 * var(--space-md), 44rem); }
+
+/* 개요 아래 칸들: 사용자 앱 홈의 오른쪽 칸 상자(.wing__box)를 세 칸 격자로 */
+.admin-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md); }
+@container (max-width: 960px) { .admin-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 560px) { .admin-tiles { grid-template-columns: minmax(0, 1fr); } }
+
+/* 거르기 줄: 탭은 왼쪽, 찾기 칸은 오른쪽 */
+.admin .toolbar { align-items: end; }
+.admin .toolbar > .tabs { flex: 1 1 auto; }
+.admin-search { display: flex; align-items: center; gap: var(--space-2xs); flex: 0 1 20rem; min-width: 10rem; }
+.admin-search .input, .admin .list-filters .input { min-height: 40px; padding-block: var(--space-xs); }
+
+/* 표: 상자 안에 넣고, 좁으면 표만 가로로 밀어 본다 (화면 전체가 옆으로 밀리지 않게) */
+.admin-table { overflow-x: auto; border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-cotton); }
+.admin-table .table td { vertical-align: middle; padding-block: var(--space-xs); font-size: var(--text-sm); }
+.admin-table .table tbody tr:hover { background: var(--color-paper-2); }
+.admin-table .table tbody tr:last-child td { border-bottom: 0; }
+.admin-rowacts { display: flex; justify-content: flex-end; gap: 2px; }
+.admin-rowacts .icon-btn { width: 34px; height: 34px; }
+.icon-btn--danger:hover { color: var(--color-error); }
+.admin-pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2xs); padding: var(--space-xs) var(--space-sm); border-top: 1px solid var(--color-rule); font-size: var(--text-sm); }
+.admin-pager > span { margin-right: var(--space-xs); }
+
+/* 사람·작업실 칸: 얼굴(또는 타일) + 두 줄. 누르면 상세 창 */
+.admin-who { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; padding: var(--space-2xs); border: 0; border-radius: var(--radius-input); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.admin-who:hover b { text-decoration: underline; text-decoration-color: var(--color-accent-2); }
+button.admin-who:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 0; }
+.admin-who > span:not(.avatar):not(.ws-tile):not(.chip) { display: grid; min-width: 0; line-height: 1.3; }
+.admin-who b, .admin-two b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-who small, .admin-two small { color: var(--color-muted); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-who--big { padding: 0; cursor: default; }
+.admin-who--big b { font-size: var(--text-lg); }
+.admin-who--big .chip { margin-left: auto; }
+.admin-who--line { gap: var(--space-xs); cursor: default; padding: 0; }
+.admin-two { display: grid; min-width: 0; line-height: 1.35; }
+.admin-ellipsis { min-width: 0; max-width: 22rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-note { max-width: 24rem; overflow-wrap: anywhere; }
+.admin-note small { display: block; color: var(--color-muted); }
+.admin-nowrap { white-space: nowrap; }
+.admin-mono, .admin-code, .admin-keys, .admin table code, .admin-facts code { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+.admin-code { letter-spacing: 0.04em; white-space: nowrap; }
+.admin table code, .admin-facts code { font-size: var(--text-xs); color: var(--color-muted); }
+
+/* 상태 칩: app.css 파스텔 톤을 그대로 */
+.admin-chip--olive { --tint: var(--tone-olive); --tint-ink: var(--tone-olive-ink); }
+.admin-chip--honey { --tint: var(--tone-honey); --tint-ink: var(--tone-honey-ink); }
+.admin-chip--clay { --tint: var(--tone-clay); --tint-ink: var(--tone-clay-ink); }
+.admin-chip--stone { --tint: var(--tone-stone); --tint-ink: var(--tone-stone-ink); }
+
+/* 상세 창의 이름–값 */
+.admin-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); margin: 0; padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.admin-facts dt { font-size: var(--text-xs); color: var(--color-muted); }
+.admin-facts dd { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+@container (max-width: 480px) { .admin-facts { grid-template-columns: minmax(0, 1fr); } }
+
+.admin-usage { padding-top: var(--space-md); border-top: 1px solid var(--color-rule); }
+.admin-quote { padding: var(--space-sm) var(--space-md); border-left: 3px solid var(--color-accent); background: var(--color-paper-2); border-radius: var(--radius-input); white-space: pre-wrap; }
+
+/* 방금 만든 코드 목록: 한 줄에 키 하나, 고정폭 글자 (복사해 붙이기 좋게) */
+.admin-keys { max-height: 18rem; overflow: auto; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-input); background: var(--color-paper-2); font-size: var(--text-sm); letter-spacing: 0.04em; line-height: 1.8; user-select: all; }
+.admin-keys:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+
+/* 로고는 사용자 앱에서 사이드바 폭을 꽉 채운다(app.css .side__logo width 100%). 옆에 Admin 배지를 두려면 남는 폭만 쓰게 줄인다 */
+.admin .side .admin-brand .side__logo { width: 0; flex: 1 1 auto; min-width: 0; margin: 0; }
+/* 개요 칸의 숫자: 금액(₩1,500,000)이 칸 폭에서 두 줄로 갈리지 않게 한 단계 작게 */
+.admin-tiles .glance dd { font-size: var(--text-xl); white-space: nowrap; }
+/* 본문 격자의 열을 본문 폭에 묶는다: 안 그러면 넓은 표의 최소 폭이 열을 늘려 폰에서 화면 전체가 옆으로 밀린다 (표만 가로로 밀리게) */
+.admin .main > .container { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- 코드 화면 ---------- */
+/* 큰 탭(프로모션 코드 | 제품 키): 상태 탭보다 한 단계 크게, 아래 줄로 구역을 나눈다 */
+.admin-kindtabs .tabs__item { min-height: 52px; font-size: var(--text-lg); font-weight: 600; }
+.admin-kindtabs .tabs__item .icon { width: 18px; height: 18px; }
+/* 판 배지: PRO 올리브, MAX 꿀색, 기업용 점토 (app.css 파스텔) */
+.admin-edition { gap: 4px; }
+.admin-edition svg { width: 14px; height: 14px; }
+.admin-edition--pro { --tint: var(--tone-olive); --tint-ink: var(--tone-olive-ink); }
+.admin-edition--enterprise { --tint: var(--tone-clay); --tint-ink: var(--tone-clay-ink); }
+.admin-edition--max { --tint: var(--tone-honey); --tint-ink: var(--tone-honey-ink); }
+.admin-edition--free { --tint: var(--tone-stone); --tint-ink: var(--tone-stone-ink); }
+.admin-benefit-line { display: flex; align-items: center; gap: 4px; font-weight: 600; }
+.admin-benefit-line svg { width: 14px; height: 14px; color: var(--color-muted); flex: none; }
+.admin-grants { display: grid; gap: var(--space-2xs); margin-top: var(--space-2xs); }
+.admin-grants > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.admin-redemption { display: grid !important; }
+
+/* 코드 만들기 창. 900px 높이 화면에서 넘기지 않고 다 보이게 간격을 좁히고, 칸마다 '이름 줄 + 입력 줄' 두 줄로 고정한다.
+ * 도움말이 칸 아래에 있으면 그 칸만 키가 커져 한 줄의 이웃 칸과 입력 높이가 어긋났다 → 도움말은 이름 줄 안(작게, 넘치면 …)
+ * 폭 58rem: 제품 키의 종류·판·기간, 개수·최대 사용·기한을 각각 한 줄 세 칸으로 고르게 놓으려고 50rem에서 약 16% 넓혔다(운영자 요청).
+ * 화면이 좁으면 min()이 화면 폭에 맞춰 줄이고, 더 좁으면(560px 이하) 아래 @container가 한 칸씩 쌓는다 */
+.admin .dialog:has(.admin-form) { width: min(100% - 2 * var(--space-md), 58rem); max-height: min(94dvh, 54rem); }
+.dialog:has(.admin-form) .dialog__body { gap: var(--space-md); padding: var(--space-lg) var(--space-xl) 0; }
+.admin-form { display: grid; gap: var(--space-md); }
+.admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); align-items: end; }
+.admin-grid--3 { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+/* 세 칸을 같은 폭으로 (auto-fit은 칸 수가 바뀌면 폭이 달라져 위아래 줄의 칸 끝선이 어긋났다) */
+.admin-grid--even3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* 제품 키 기간: 숫자 칸 + 일/개월 단추 묶음 */
+.admin-period { display: grid; grid-template-columns: minmax(4.5rem, 1fr) minmax(0, 1.4fr); gap: var(--space-xs); }
+.admin-period .admin-seg .seg__item { padding-inline: var(--space-xs); }
+.admin-cell { display: grid; grid-template-rows: auto auto; gap: 6px; min-width: 0; }
+.admin-cell__label { display: flex; align-items: baseline; gap: var(--space-xs); min-width: 0; font-weight: 600; font-size: var(--text-sm); white-space: nowrap; }
+.admin-cell__label small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: var(--text-xs); color: var(--color-muted); }
+/* 모든 입력·단추 묶음을 같은 높이(44px)로 */
+.admin-form .input { min-height: 44px; padding-block: 6px; }
+.admin-form textarea.input { min-height: 0; }
+.admin-seg { display: flex; flex-wrap: nowrap; width: 100%; min-height: 44px; box-sizing: border-box; }
+.admin-seg .seg__item { flex: 1 1 0; justify-content: center; min-height: 36px; padding-inline: var(--space-sm); font-size: var(--text-sm); white-space: nowrap; }
+.admin-seg .seg__item svg { width: 16px; height: 16px; }
+/* 혜택 줄: 아이콘 · 종류 · 숫자 · 기간 · 빼기 */
+.admin-benefits { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-input); background: var(--color-paper-2); }
+.admin-benefits__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-width: 0; }
+.admin-brow { display: grid; grid-template-columns: 32px minmax(0, 1fr) 8.5rem 7.5rem 36px; gap: var(--space-xs); align-items: center; }
+.admin-brow--head { font-size: var(--text-xs); color: var(--color-muted); }
+.admin-brow__icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--color-cotton); color: var(--color-ink-2); }
+.admin-brow__icon svg { width: 18px; height: 18px; }
+.admin-brow .icon-btn { width: 36px; height: 36px; }
+.admin-unit { position: relative; display: block; }
+.admin-unit .input { padding-right: 2.6rem; }
+.admin-unit i { position: absolute; right: var(--space-sm); top: 50%; transform: translateY(-50%); font-style: normal; font-size: var(--text-xs); color: var(--color-muted); pointer-events: none; }
+.admin-benefits__add { justify-self: start; }
+/* 아래 고정 줄: 창 안을 넘겨도 미리보기와 단추는 늘 보인다 */
+.admin-foot { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-sm); margin-inline: calc(-1 * var(--space-xl)); padding: var(--space-sm) var(--space-xl) var(--space-lg); border-top: 1px solid var(--color-rule); background: var(--color-cotton); }
+.admin-foot__preview { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--text-sm); }
+.admin-foot__preview b { font-weight: 600; color: var(--color-ink); }
+.admin-foot__preview b + b::before { content: '·'; margin-right: var(--space-sm); color: var(--color-muted); font-weight: 400; }
+/* 세 칸 줄은 창이 좁아지면(화면 폭이 좁아 창이 줄면) 먼저 두 칸으로: 판 단추 셋·날짜 칸이 1/3 폭에 들어가지 않는다 */
+@container (max-width: 860px) {
+  .admin-grid--even3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 560px) {
+  .admin-grid, .admin-grid--even3 { grid-template-columns: minmax(0, 1fr); }
+  .admin-brow { grid-template-columns: 32px minmax(0, 1fr) 36px; }
+  .admin-brow > .admin-unit { grid-column: 2 / 3; }
+  .admin-brow--head { display: none; }
+  .admin-foot { flex-wrap: wrap; }
+}
+.admin-warn { color: var(--color-error); }
+/* 작업실 상세의 라이선스 한 줄: 판·끝나는 날 왼쪽, 끝내기 단추 오른쪽 */
+.admin-license { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap; }
+/* 요금제 (pages/Plans.tsx)
+   넓은 화면: 표 + 오른쪽 규칙 날개. 판 네 열은 늘 같은 폭(table-layout: fixed) — 글자 길이에 폭을 맡기면 MAX 열만 좁아져 입력칸이 잘렸다.
+   줄 이름 칸은 고정 폭, 칸 안쪽 여백·줄 높이를 같게, 입력칸은 칸 폭을 다 쓴다. 저장 단추는 마지막 줄에 나란히.
+   좁은 화면(760px 아래): 표를 숨기고 판마다 카드로 쌓는다. 날개는 맨 아래 */
+.admin-plans__hint { display: block; margin-top: 2px; font-weight: 400; font-size: var(--text-xs); line-height: 1.4; }
+.admin-plans__layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); gap: var(--space-md); align-items: start; }
+.admin-plans__main { min-width: 0; }
+.admin-plans__how { position: sticky; top: var(--space-md); }
+.admin-plans__steps { margin: 0; padding-left: 1.1rem; display: grid; gap: var(--space-xs); }
+.admin-plans__steps b { display: block; }
+.admin-plans .table { table-layout: fixed; width: 100%; }
+.admin-plans__labelcol { width: 12.5rem; }
+.admin-plans .table th, .admin-plans .table td { padding: var(--space-sm); vertical-align: top; }
+.admin-plans .table tbody th { font-weight: 600; }
+.admin-plans .table .input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 40px; padding-inline: var(--space-xs); }
+.admin-plans__price { display: grid; gap: var(--space-2xs); }
+.admin-plans__price .btn { width: 100%; justify-content: center; }
+.admin-plans__none { display: block; padding-block: 9px; }
+.admin-plans__save { width: 100%; justify-content: center; }
+.admin-plans--cards { display: none; gap: var(--space-sm); }
+.admin-plans__card .h3 { margin: 0; }
+.admin-plans__cardfield { display: grid; gap: 4px; }
+.admin-plans__cardfield .input { width: 100%; box-sizing: border-box; }
+@media (max-width: 1500px) {
+  .admin-plans__layout { grid-template-columns: 1fr; }
+  .admin-plans__how { position: static; }
+}
+@media (max-width: 760px) {
+  .admin-plans--table { display: none; }
+  .admin-plans--cards { display: grid; }
+}
+/* AI 모델 화면 (pages/AiModels.tsx): 모델 하나 = 카드, 칸은 폭에 맞춰 줄바꿈 */
+.ai-models { display: grid; gap: var(--space-sm); }
+/* 모델 하나 = 촘촘한 한 줄 카드: 넓은 화면에서는 [이름표 | 칸들 | 켜기·기본·저장]이 한 줄 (9개 모델이 한 화면 안팎) */
+.ai-model { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'title foot' 'grid grid'; align-items: center; gap: var(--space-sm) var(--space-md); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.ai-model--new { grid-template-columns: 1fr; grid-template-areas: 'grid' 'foot'; border: 0; padding: 0; background: none; }
+.ai-model__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); grid-area: title; }
+.ai-model__grid { grid-area: grid; }
+.ai-model__foot { grid-area: foot; }
+.ai-model__grid { display: grid; grid-template-columns: 1fr 1.2fr 1.3fr 6rem 12.5rem 4rem; /* 단가 칸: 안내 글 "요금제 단가 120원~5,000원"이 잘리지 않는 폭 */ gap: var(--space-sm); }
+.ai-model--new .ai-model__grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.ai-model__grid .input { min-height: 36px; padding-block: 4px; }
+.ai-model__grid .admin-cell__label { font-size: var(--text-sm); }
+.ai-model--new .ai-model__wide { grid-column: 1 / -1; }
+.ai-model__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+/* 관리자 칸 안의 날짜 고르기: 칸 이름표(admin-cell__label)가 이미 있어 날짜 칸 자체의 제목은 화면에서 숨긴다 (읽기 프로그램에는 남김) */
+.admin-cell .date-select > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 1100px) {
+  .ai-model__grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+  .ai-model__foot .btn { margin-left: auto; }
+}
+
+/* ---------- 사이드바 묶음 (운영 / 관리자 / 설정): 머리를 누르면 접고 편다 ---------- */
+.admin-navgroup + .admin-navgroup { margin-top: var(--space-xs); }
+.admin-navgroup__head { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 32px; padding: var(--space-2xs) var(--space-sm); border: 0; background: none; color: var(--color-muted); font: 600 var(--text-xs)/1.3 var(--font-body); letter-spacing: 0.06em; cursor: pointer; }
+.admin-navgroup__head:disabled { cursor: default; }
+.admin-navgroup__head .icon { width: 14px; height: 14px; transition: transform var(--dur-short) var(--ease-out); }
+.admin-navgroup__head[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.admin-navgroup__head:disabled .icon { opacity: 0.35; }
+
+/* ---------- 목록 위 고르기 줄 (요금제·정렬·찾기, 감사 기록의 기간·결과·IP) ---------- */
+.admin-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); flex: 1 1 28rem; }
+.admin-filters > select.input { width: auto; min-height: 40px; padding-block: var(--space-xs); }
+.admin-filters--wrap { justify-content: flex-start; }
+.admin-filters__range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
+.admin-filters .admin-search { flex: 1 1 18rem; }
+.admin-filters .admin-search .input { min-width: 0; }
+
+/* ---------- 눌러서 복사 (UID·ID) ---------- */
+.admin-copy { position: relative; display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 2px var(--space-2xs); border: 1px dashed transparent; border-radius: var(--radius-input); background: none; color: inherit; font: 500 var(--text-sm)/1.3 ui-monospace, "SF Mono", Consolas, monospace; cursor: copy; }
+.admin-copy:hover { border-color: var(--color-rule-2); background: var(--color-paper-2); }
+.admin-copy__tip:empty { display: none; }
+.admin-copy__tip { font: 600 var(--text-xs)/1 var(--font-body); color: var(--tone-olive-ink); }
+
+/* ---------- 개요: 머리 + 지표 카드 줄 + 큰 그래프 + 한 줄 목록 ---------- */
+.ov-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-md); }
+.ov-head h1 { margin: 0; }
+.ov-head__date { display: flex; align-items: center; gap: var(--space-xs); margin: 0 0 var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
+.ov-head__state { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.ov-head__alert { text-decoration: none; }
+.ov-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-sm); }
+.ov-kpi { display: grid; grid-template-rows: auto auto auto 28px; gap: 2px; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-cotton); color: var(--color-ink); text-align: left; cursor: pointer; transition: border-color var(--dur-short) var(--ease-out); }
+.ov-kpi:hover { border-color: var(--color-rule-2); }
+.ov-kpi[aria-pressed="true"] { border-color: var(--color-accent-2); box-shadow: inset 0 0 0 1px var(--color-accent-2); }
+.ov-kpi__label { font-size: var(--text-xs); color: var(--color-muted); font-weight: 600; }
+.ov-kpi__value { font: 700 var(--text-xl)/1.2 var(--font-body); }
+.ov-kpi__sub { font-size: var(--text-xs); }
+.ov-kpi__spark { width: 100%; height: 28px; margin-top: var(--space-2xs); }
+.ov-spark__line { fill: none; stroke: var(--color-accent-2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ov-spark__area { fill: var(--color-accent-2); opacity: 0.12; }
+.ov-chart__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.ov-chart__sum { margin: var(--space-xs) 0; }
+.ov-bars { display: flex; align-items: flex-end; gap: 2px; height: 180px; padding-top: var(--space-xs); border-bottom: 1px solid var(--color-rule); }
+.ov-bars--loading { opacity: 0.4; }
+.ov-bars__bar { flex: 1 1 0; display: flex; align-items: flex-end; height: 100%; min-width: 2px; }
+.ov-bars__bar > span { width: 100%; border-radius: 3px 3px 0 0; background: var(--color-accent-2); opacity: 0.8; }
+.ov-bars__bar:hover > span { opacity: 1; }
+.ov-bars__axis { display: flex; justify-content: space-between; font-size: var(--text-xs); padding-top: var(--space-2xs); }
+.ov-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-md); align-items: start; }
+.ov-list { display: grid; margin: 0; }
+.ov-list > div { display: flex; justify-content: space-between; gap: var(--space-sm); padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-rule); }
+.ov-list > div:last-child { border-bottom: 0; }
+.ov-list dt { color: var(--color-ink-2); font-size: var(--text-sm); }
+.ov-list dd { margin: 0; font-weight: 600; font-size: var(--text-sm); text-align: right; }
+
+/* ---------- 긴급 설정: 스위치 한 줄씩 ---------- */
+.em-list { display: grid; gap: var(--space-sm); }
+.em-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-cotton); }
+.em-item[data-on] { border-color: var(--color-error); }
+.em-item h2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0 0 var(--space-2xs); font-size: var(--text-md); }
+.em-item p { margin: 0 0 var(--space-2xs); }
+
+/* ---------- 관리자 공지 ---------- */
+.notice-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.notice-list__item { display: grid; gap: var(--space-2xs); width: 100%; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-cotton); color: var(--color-ink); text-align: left; cursor: pointer; }
+.notice-list__item:hover { border-color: var(--color-rule-2); }
+.notice-list__head { display: flex; align-items: center; gap: var(--space-xs); }
+.notice-list__body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.notice-pop__body { white-space: pre-line; }
+/* 메뉴 이름은 한 줄로 (영어 이름이 좁으면 영어 쪽이 줄어든다) */
+.admin .side__label { white-space: nowrap; }
+.admin .admin-en { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 감사 기록의 고르기 줄: 칸이 많아 좁으면 줄을 바꾼다 (왼쪽으로 잘리지 않게) */
+.admin .list-filters { flex-wrap: wrap; min-width: 0; }
+.admin .list-filters > .input { width: auto; max-width: 100%; }
+/* 좁은 화면에서도 지표 카드는 두 칸씩 */
+@media (max-width: 480px) { .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-kpi { padding: var(--space-xs) var(--space-sm); } .ov-kpi__value { font-size: var(--text-lg); } }
+/* 감사 기록 필터 (pages/Audit.tsx): 단추는 표 위 오른쪽 구석에 작게, 조건은 떠 있는 창 안에 */
+.audit-filter-bar { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-sm); margin-block: var(--space-xs); }
+.audit-filter { min-width: min(100%, 26rem); }
+.audit-filter__range { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs); }
+.audit-filter__foot { display: flex; justify-content: space-between; align-items: center; }
+/* 라이선스 부여 (Workspaces.tsx GrantForm): 상세 창 폭에서 세 칸을 한 줄에 두면 판 선택이 기간 칸 밑으로 겹쳤다 → 판은 한 줄 전체, 기간·메모는 아래 두 칸. 좁으면 한 줄씩 */
+.admin-grant-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-sm); }
+.admin-grant-grid__wide { grid-column: 1 / -1; }
+/* 사이트 공지 (pages/Notices.tsx): 목록 줄 오른쪽에 지우기, 편집 창은 넓은 화면에서 [입력 | 미리 보기] 두 칸 */
+.notice-list__row { display: flex; align-items: flex-start; gap: var(--space-xs); }
+.notice-list__row .notice-list__item { flex: 1; min-width: 0; }
+.notice-list__item:disabled { cursor: default; opacity: 1; }
+.dialog:has(.notice-editor) { width: min(100% - 2 * var(--space-md), 64rem); }
+.notice-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); }
+@media (min-width: 60rem) { .notice-editor { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .notice-editor > .error-line, .notice-editor__foot { grid-column: 1 / -1; } }
+.notice-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.notice-editor legend { padding: 0; margin-bottom: var(--space-2xs); font-weight: 600; font-size: var(--text-sm); }
+.notice-editor__row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-md); }
+.notice-editor__row > .field { flex: 1 1 12rem; }
+.notice-editor__preview { align-self: start; position: sticky; top: 0; padding: var(--space-md); border: 1px dashed var(--color-rule-2); border-radius: var(--radius-card); }
+.notice-embed { display: flex; align-items: center; gap: var(--space-xs); }
+.notice-embed .input { flex: 1; min-width: 0; min-height: 40px; }
+.notice-embed__thumb { width: 48px; height: 36px; object-fit: cover; border-radius: 4px; }
+/* 붙임 순서 바꾸기 화살표는 위·아래를 뜻한다 (가로 화살표 아이콘을 돌려 쓴다) */
+.notice-embed__up svg, .notice-embed__down svg { transform: rotate(90deg); }
+/* 사용자 상세 크레딧: 이 계정의 한 주 크레딧 한 줄 (Users.tsx WeeklyOverride). 칸과 저장 단추를 한 줄에, 좁으면 줄바꿈 */
+.admin-weekly { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); }
+.admin-weekly > :first-child { flex: 1 1 14rem; }
+.admin-plans__who { display: block; overflow-wrap: anywhere; } /* 요금제 표 머리: 바꾼 사람 이메일은 날짜 아래 줄, 칸 폭 안에서 끊는다 */
+.admin-copy__icon { width: 14px; height: 14px; opacity: 0.6; flex: none; } .admin-copy:hover .admin-copy__icon { opacity: 1; } /* UID 등 복사 칸 옆 아이콘 (parts.tsx CopyText) */
+/* 오류 (pages/Errors.tsx): 줄을 누르면 자세히 창. 스택은 줄바꿈 그대로 고정폭 상자 안에서 스크롤 */
+.admin-row-click { cursor: pointer; }
+.admin-row-click:hover > td { background: var(--color-paper-3); }
+.admin-error { min-width: min(100%, 40rem); }
+.admin-error__msg { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.admin-error__hint { margin: 0; padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-input); background: var(--tone-honey); color: var(--tone-honey-ink); }
+.admin-error__facts { display: grid; gap: 4px; margin: 0; }
+.admin-error__facts > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-sm); }
+.admin-error__facts dt { color: var(--color-muted); font-size: var(--text-sm); }
+.admin-error__facts dd { margin: 0; overflow-wrap: anywhere; }
+.admin-error__stack { max-height: 18rem; margin: 0; padding: var(--space-sm); overflow: auto; border-radius: var(--radius-input); background: var(--color-paper-3); font: var(--text-xs)/1.5 var(--font-mono, monospace); white-space: pre; }
+/* 감사 기록 내용 칸 (pages/Audit.tsx AuditDetail): 한 문장 + 펼치면 바뀐 칸 표·요청 정보·복사 */
+.audit-detail > summary { cursor: pointer; }
+.audit-detail[open] > summary { margin-bottom: var(--space-2xs); font-weight: 600; }
+.audit-detail__changes { width: 100%; margin: var(--space-2xs) 0; font-size: var(--text-sm); border-collapse: collapse; }
+.audit-detail__changes :is(th, td) { padding: 2px 6px; border-bottom: 1px solid var(--color-rule); text-align: left; overflow-wrap: anywhere; }
+.audit-detail__meta { margin: var(--space-2xs) 0; font-size: var(--text-xs); }
+
+/* ---------- 사이트 공지 쓰기 창 (pages/Notices.tsx NoticeDialog) ----------
+   한눈에 들어오게(데스크톱 앱 기준 1280×800에서 안쪽 스크롤 없이): 넓은 창 + 세 칸 [내용 | 설정 카드들 | 미리 보기].
+   좁은 화면은 한 줄로 쌓고, 쓰기/미리 보기를 탭으로 번갈아 본다. 칸마다 둥근 카드로 감싸 묶음이 구분되게 */
+.dialog:has(.notice-editor) { width: min(100% - 2 * var(--space-md), 84rem); max-height: 96dvh; }
+.dialog:has(.notice-editor) .dialog__body { padding: var(--space-md) var(--space-lg); gap: var(--space-sm); }
+.notice-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); align-items: start; }
+.notice-card { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper-2); min-width: 0; }
+.notice-card > h3 { margin: 0; font-size: var(--text-sm); font-weight: 700; }
+.notice-editor__side { display: grid; gap: var(--space-sm); min-width: 0; }
+.notice-editor .field { gap: 2px; }
+.notice-editor .field__label { font-size: var(--text-sm); }
+.notice-editor .input { min-height: 36px; padding-block: 4px; }
+.notice-editor__row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs) var(--space-sm); }
+.notice-editor__row > .field { flex: 1 1 9rem; }
+
+.notice-editor__row > .field:has(.notice-editor__prio) { flex: 0 0 auto; }
+.notice-editor__checks { align-items: center; }
+.notice-editor__preview { position: sticky; top: 0; background: var(--color-cotton); border-style: dashed; max-height: 80dvh; overflow: auto; }
+.notice-editor__foot { grid-column: 1 / -1; margin: 0; }
+.notice-editor > .error-line { grid-column: 1 / -1; }
+/* 쓰기/미리 보기 탭: 좁은 화면에서만 */
+.notice-editor__tabs { display: flex; gap: var(--space-2xs); }
+.notice-editor__tabs button { padding: 6px 12px; border: 1px solid var(--color-rule-2); border-radius: 999px; background: none; color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.notice-editor__tabs [aria-pressed="true"] { background: var(--color-ink); color: var(--color-cotton); border-color: var(--color-ink); }
+.notice-editor[data-view="edit"] .notice-editor__preview { display: none; }
+.notice-editor[data-view="preview"] :is(.notice-editor__content, .notice-editor__side) { display: none; }
+@media (min-width: 70rem) {
+  .notice-editor { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.15fr) minmax(0, 0.9fr); }
+  .notice-editor__tabs { display: none; }
+  .notice-editor[data-view] :is(.notice-editor__preview, .notice-editor__content, .notice-editor__side) { display: grid; }
+}
+/* 본문 편집기: 도구 줄 + textarea */
+.notice-body__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); flex-wrap: wrap; }
+.notice-body__tools { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+.notice-tool { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: 600 var(--text-sm)/1 var(--font-body); cursor: pointer; list-style: none; }
+.notice-tool::-webkit-details-marker { display: none; }
+.notice-tool:hover, .notice-tool:focus-visible { border-color: var(--color-rule-2); background: var(--color-cotton); }
+.notice-tool svg { width: 15px; height: 15px; }
+.notice-tool--text { font-weight: 500; font-size: var(--text-xs); }
+.notice-body__text { min-height: 13rem; resize: vertical; font: var(--text-sm)/1.55 ui-monospace, "SF Mono", Consolas, monospace; }
+.notice-body__count { justify-self: end; font-size: var(--text-xs); }
+.notice-help { position: relative; }
+.notice-help__pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; width: 19rem; display: grid; gap: 6px; padding: var(--space-sm); border: 1px solid var(--color-rule-2); border-radius: 10px; background: var(--color-cotton); box-shadow: var(--shadow-soft); font-size: var(--text-xs); }
+.notice-help__pop code { padding: 1px 4px; border-radius: 4px; background: var(--color-paper-2); }
+/* 보이는 곳: 작은 홈 화면 모형 카드 (띠 = 위쪽 얇은 막대, 창 = 가운데 네모) */
+.notice-where { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
+.notice-where__opt { display: grid; justify-items: center; gap: 2px; padding: var(--space-xs); border: 1px solid var(--color-rule-2); border-radius: 10px; background: var(--color-cotton); text-align: center; cursor: pointer; }
+.notice-where__opt b { font-size: var(--text-sm); }
+.notice-where__opt small { font-size: var(--text-xs); color: var(--color-muted); }
+.notice-where__opt:has(:checked) { border-color: var(--color-accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-accent) 35%, transparent); }
+.notice-where__opt:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.notice-where__pic { position: relative; width: 56px; height: 38px; border: 1px solid var(--color-rule-2); border-radius: 5px; background: var(--color-paper-2); }
+.notice-where__pic i { position: absolute; display: none; border-radius: 2px; background: var(--color-accent); }
+.notice-where__pic .bar { left: 5px; right: 5px; top: 5px; height: 5px; }
+.notice-where__pic .pop { left: 16px; right: 16px; top: 12px; bottom: 7px; background: color-mix(in oklab, var(--color-accent) 75%, var(--color-cotton)); }
+/* 홈 공지 탭: 홈 모형 오른쪽 옆 칸에 세로 막대 (띠·창이 아니라 옆 칸 목록에 들어간다는 뜻) */
+.notice-where__pic .tab { right: 5px; top: 5px; bottom: 5px; width: 12px; }
+.notice-where__pic--home_tab .tab { display: block; }
+.notice-where__pic--banner .bar,.notice-where__pic--both .bar, .notice-where__pic--popup .pop, .notice-where__pic--both .pop { display: block; }
+/* 받는 사람: 판 칩 (판 배지와 같은 아이콘). 아무것도 안 고르면 '모두'가 눌린 모양 */
+.notice-who { display: flex; flex-wrap: wrap; gap: 4px; }
+.notice-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--color-rule-2); border-radius: 999px; background: var(--color-cotton); color: inherit; font: 600 var(--text-xs)/1.2 var(--font-body); cursor: pointer; }
+.notice-chip svg { width: 13px; height: 13px; }
+.notice-chip[aria-pressed="true"] { border-color: var(--color-accent); background: color-mix(in oklab, var(--color-accent) 18%, var(--color-cotton)); }
+.notice-editor .notice-embed .input { min-height: 34px; }
+.notice-editor .date-select__box { min-height: 36px; }
+/* 빈 도움말 줄은 자리를 차지하지 않게 (오류가 생기면 그때 보인다), 날짜 두 칸 + 중요도는 한 줄 */
+.notice-editor .field__help:empty { display: none; }
+.notice-editor__row > :is(.date-select, .field) { flex: 1 1 0; min-width: 0; }
+.notice-editor__row > .field:has(.notice-editor__prio) { flex: 0 0 4.5rem; }
+.notice-editor__prio { width: 100%; }
+.notice-editor__prio-wrap { gap: 6px; }
+.notice-editor__prio-wrap .notice-editor__prio { width: 4.5rem; min-height: 30px; }
+.notice-editor__preview { max-height: calc(96dvh - 9rem); }
+/* 넓은 화면: 내용 카드는 옆 칸 높이만큼 늘고 본문 칸이 남는 높이를 채운다 */
+@media (min-width: 70rem) {
+  .notice-editor { align-items: stretch; }
+  .notice-editor__content { grid-template-rows: auto auto 1fr; }
+  .notice-editor__content .notice-body { grid-template-rows: auto 1fr auto auto; }
+  .notice-editor__preview { align-self: start; }
+}
+/* ---------- 관리자 화면 틀 (넓게 쓰기 · 머리 한 줄 · 요약 숫자 · 표 머리 고정) ---------- */
+/* 본문을 사이드바 옆 남은 폭 전부로: 가운데 좁은 기둥 + 큰 빈 여백 때문에 화면이 비어 보였다. 아주 넓은 화면만 2000px로 묶는다 */
+.admin .main > .container { max-width: 2000px; margin-inline: 0; padding-inline: clamp(16px, 2.5vw, 40px); }
+/* 머리 한 줄: 제목·설명 왼쪽, 도구 오른쪽. 좁아지면 도구가 아래로 내려간다 */
+.admin .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-sm) var(--space-md); }
+.admin .page-head > div:first-child { flex: 1 1 22rem; min-width: 0; }
+.admin-headtools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2xs); }
+.admin-headtools > .input { width: auto; max-width: 14rem; }
+.admin-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); margin-top: calc(-1 * var(--space-xs)); }
+.admin-chip-x { cursor: pointer; border: 0; }
+/* 요약 숫자 칸 (parts.tsx Kpis): 표 위 한 줄. 폭에 맞춰 칸 수가 바뀐다 */
+.admin-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--space-xs); margin: 0; }
+.admin-kpi { display: grid; gap: 2px; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2, var(--color-cotton)); }
+.admin-kpi__label { font-size: var(--text-xs); color: var(--color-muted); }
+.admin-kpi__value { font-size: var(--text-xl, 1.5rem); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.admin-kpi__hint { font-size: var(--text-xs); color: var(--color-muted); overflow-wrap: anywhere; }
+/* 표 머리 고정 + 줄 위에 올리면 옅게 칠하기: 긴 목록을 내려도 칸 이름이 보인다 */
+.admin-table thead th { position: sticky; top: 0; z-index: 1; background: var(--color-paper, var(--color-cotton)); }
+.admin-table tbody tr:hover { background: var(--color-paper-2, rgba(0, 0, 0, 0.03)); }
+.notice-editor__checks { flex-wrap: nowrap; font-size: var(--text-sm); gap: var(--space-sm); }
+.notice-editor__checks .check { white-space: nowrap; }
+.dialog form.notice-editor > .actions:last-child { padding-block: var(--space-xs); margin-bottom: 0; }
+.dialog:has(.notice-editor) .dialog__body { padding-bottom: var(--space-sm); }
+.notice-where__opt { padding: 6px; }
+.notice-where__pic { height: 32px; }
+/* 신고 (pages/Reports.tsx): 신고된 쪽지 앞뒤 대화 */
+.admin-report { display: grid; gap: var(--space-sm); }
+.dialog:has(.admin-report) { width: min(100% - 2 * var(--space-md), 44rem); }
+.admin-report__facts p { margin: 0 0 4px; }
+.admin-report__chat { margin: 0; padding: var(--space-xs); list-style: none; display: grid; gap: var(--space-2xs); max-height: 22rem; overflow: auto; border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); }
+.admin-report__msg { display: grid; gap: 2px; justify-items: start; }
+.admin-report__msg.is-reporter { justify-items: end; }
+.admin-report__msg > span { max-width: 85%; padding: 6px 10px; border-radius: 12px; background: var(--color-paper-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-report__msg.is-reported > span { outline: 2px solid var(--tone-clay-ink, #b4532a); }
+.admin-clickable { cursor: pointer; }
+/* 점검 수정 (2026-11-19): 1280 폭에서 감사 기록 도구가 두 줄로 꺾이고, 관리자 아이디·동작 코드가 "shot-ow…"처럼 잘렸다 */
+.admin .page-head > div:first-child { flex-basis: 16rem; }
+.admin-headtools > .input { max-width: 11rem; }
+.admin-headtools .admin-search { flex: 0 1 15rem; min-width: 9rem; }
+/* 잘라서 숨기는 대신 칸 안에서 줄을 바꿔 다 보이게 (감사·조회 기록 표만: 다른 표는 한 줄 유지) */
+.admin-table--wrap .admin-two :is(b, small) { white-space: normal; overflow-wrap: anywhere; }
+/* AI 모델: 공급사 모델 이름·설명 칸이 좁아 "openai/gpt-image-2." 뒤가 잘렸다 → 두 칸에 폭을 더 주고 최소 폭을 둔다 */
+@media (min-width: 1101px) { .ai-model:not(.ai-model--new) .ai-model__grid { grid-template-columns: minmax(8rem, 1fr) minmax(14rem, 1.6fr) minmax(12rem, 1.6fr) 6rem 11rem 4rem; } }
+/* 좁은 화면: 요약 숫자 칸을 한 줄에 하나씩 쌓으면 목록이 한참 밀려 2열로 */
+@media (max-width: 40rem) {
+  .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-plans .admin-plans__hint { white-space: normal; overflow-wrap: anywhere; }
+}
+/* QA 2차 (2026-11-20) 감사 기록: 도구는 줄바꿈 없이 한 줄(좁으면 제목 아래 한 줄로 내려간다), 대상 id 옆 작은 '이 대상만 보기' 단추 */
+.admin-headtools--row { flex-wrap: nowrap; }
+.admin-headtools--row > .input { flex: 0 1 10rem; min-width: 7rem; max-width: 10rem; }
+.admin-headtools--row .admin-search { flex: 0 1 13rem; min-width: 8rem; }
+.audit-target { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.audit-target__filter { width: 24px; height: 24px; flex: none; opacity: 0.55; }
+.audit-target__filter:is(:hover, :focus-visible) { opacity: 1; }
+/* QA 2차: 1280×800에서 맨 아래 '긴급 설정'이 아래 계정 칸에 반쯤 가렸다 → 메뉴 칸은 남은 높이만 쓰고 넘치면 그 안에서 스크롤, 낮은 화면은 줄 높이를 줄여 한눈에 다 들어오게 */
+.admin .side__list { min-height: 0; }
+.admin .side__me { flex: none; }
+@media (max-height: 880px) {
+  .admin .side__item { min-height: 34px; padding-block: 4px; }
+  .admin-navgroup__head { min-height: 26px; padding-block: 2px; }
+  .admin-navgroup + .admin-navgroup { margin-top: 2px; }
+}
